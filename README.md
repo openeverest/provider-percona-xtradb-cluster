@@ -451,6 +451,22 @@ code generation, and the backup/restore interfaces are documented once for all p
   tests, generated-file verification, Helm lint, and each integration suite on every pull
   request.
 
+### Releasing
+
+The release version is committed before it is tagged; CI checks it but never writes it.
+
+1. `make bump VERSION=X.Y.Z` sets `version` and `appVersion` in the chart's `Chart.yaml` and
+   runs `make generate`, which stamps the release into the generated `Provider` and the
+   `BackupClass`es the chart ships and the image embeds. Make sure the
+   [compatibility table](#compatibility) has a row for the `X.Y.x` series.
+2. Commit the result through a pull request and merge it.
+3. Tag that commit `vX.Y.Z` and push the tag. A pre-release such as `vX.Y.Z-rc.1` needs its
+   own `make bump VERSION=X.Y.Z-rc.1` commit.
+
+The image build fails before building anything, and the chart release before packaging, when
+the tagged commit is not stamped with the tag's version or is built against an unreleased
+OpenEverest (`go tool provider-sdk verify --release --version X.Y.Z`).
+
 ## Troubleshooting
 
 ```bash
