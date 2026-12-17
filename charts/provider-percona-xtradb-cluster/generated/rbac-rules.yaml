@@ -37,6 +37,7 @@
 - apiGroups:
     - apps
   resources:
+    - deployments
     - statefulsets
   verbs:
     - list
