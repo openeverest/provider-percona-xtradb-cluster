@@ -52,6 +52,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Inject the manager's client so backup imports can read the
+	// BackupStorage credentials.
+	// TODO: change the way manager is configured so injection is not necessary.
+	provider.SetClient(r.GetManager().GetClient())
+
 	if err := r.Start(ctx); err != nil {
 		l.Error(err, "unable to start reconciler")
 		os.Exit(1)

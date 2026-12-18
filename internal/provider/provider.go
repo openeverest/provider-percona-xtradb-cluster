@@ -36,6 +36,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
@@ -413,8 +414,12 @@ func SyncPXC(c *controller.Context) error {
 	return nil
 }
 
-// ensureDataSourceCredentials copies the users secret from the source Instance
-// to the target Instance when seeding from .spec.dataSource.
+// ensureDataSourceCredentials copies the users secret the target Instance
+// must start with when seeding from .spec.dataSource: from the source
+// Instance's own secret when the source is one (Instance-origin Backup, or
+// a PointInTime stream), or from .spec.userSecretRef when it is not (an
+// External Backup has no source Instance to copy from, so the user must
+// supply the credentials the restored datadir's mysql user table expects).
 // This is idempotent: if the target secret already exists it is not
 // overwritten, ensuring reconcile loops don't corrupt credentials.
 func ensureDataSourceCredentials(c *controller.Context, targetSecretName string) error {
@@ -429,19 +434,28 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 	if err != nil {
 		return err
 	}
-	if sourceInstanceName == "" {
-		// The source cannot be resolved yet (or at all); ReconcileDataSource
-		// surfaces that as a condition. Let Sync continue — the gate on the
-		// cluster being Ready holds the restore.
+
+	var sourceSecretName string
+	switch {
+	case sourceInstanceName != "":
+		// The source Instance's users secret follows the same naming convention.
+		sourceSecretName = "everest-secrets-" + sourceInstanceName
+	case c.Instance().Spec.UserSecretRef != nil:
+		// An External Backup (or any source with no live Instance) has no
+		// secret of its own to copy; the user names one directly instead.
+		sourceSecretName = c.Instance().Spec.UserSecretRef.Name
+	default:
+		// The source cannot be resolved yet (or at all), and no explicit
+		// credentials were supplied; ReconcileDataSource surfaces the former
+		// as a condition. Let Sync continue — the gate on the cluster being
+		// Ready holds the restore.
 		return nil
 	}
 
-	// The source Instance's users secret follows the same naming convention.
-	sourceSecretName := "everest-secrets-" + sourceInstanceName
 	sourceSecret := &corev1.Secret{}
 	if err := c.Get(sourceSecret, sourceSecretName); err != nil {
 		if apierrors.IsNotFound(err) {
-			message := fmt.Sprintf("source Instance credentials secret %q not found; the source Instance may have been deleted", sourceSecretName)
+			message := fmt.Sprintf("source credentials secret %q not found; the source Instance may have been deleted", sourceSecretName)
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    true,
 				State:   controller.DataSourceStateFailed,
@@ -479,9 +493,11 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 
 // dataSourceInstanceName resolves the Instance whose data is being seeded from.
 // A "Backup" source names it indirectly, through the referenced Backup CR's
-// .spec.origin.instanceRef; a "PointInTime" source names it directly (required by a
-// CEL rule on Instance, since a new Instance has no stream of its own to
-// default to). An empty name means the source is not resolvable yet.
+// .spec.origin.instanceRef — present only for an Instance-origin Backup, not
+// an External one, which has none; a "PointInTime" source names it directly
+// (required by a CEL rule on Instance, since a new Instance has no stream of
+// its own to default to). An empty name means the source is not resolvable
+// yet, or resolves to no live Instance at all (an External Backup).
 func dataSourceInstanceName(c *controller.Context) (string, error) {
 	ds := c.Instance().Spec.DataSource
 	switch ds.Type {
@@ -495,6 +511,10 @@ func dataSourceInstanceName(c *controller.Context) (string, error) {
 				return "", nil
 			}
 			return "", fmt.Errorf("get source Backup %q for credential copy: %w", ds.Backup.BackupRef.Name, err)
+		}
+		if srcBackup.Spec.Origin.InstanceRef == nil {
+			// External-origin Backup: no source Instance to copy credentials from.
+			return "", nil
 		}
 		return srcBackup.Spec.Origin.InstanceRef.Name, nil
 	case backupv1alpha1.DataSourceTypePointInTime:
@@ -544,6 +564,19 @@ func CleanupPXC(c *controller.Context) error {
 // PXCProvider implements the ProviderInterface.
 type PXCProvider struct {
 	controller.BaseProvider
+	// client is injected separately from BaseProvider (see SetClient)
+	// because BackupImporter.ImportBackups is called directly by the
+	// reconciler, outside any Context, so it has no other way to read a
+	// BackupStorage's credentials.
+	client client.Client
+}
+
+// SetClient injects the Kubernetes client into the provider.
+// Must be called after reconciler.New() and before r.Start().
+// TODO: this is not great, change the way manager is configured
+// so injection is not necessary.
+func (p *PXCProvider) SetClient(c client.Client) {
+	p.client = c
 }
 
 // NewPXCProviderInterface creates a new PXC provider.

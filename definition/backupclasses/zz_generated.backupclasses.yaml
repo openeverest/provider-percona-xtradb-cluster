@@ -91,6 +91,7 @@ spec:
         PxcRestoreConfig describes the parameters accepted by Restore CRs that
         target this class (spec.parameters). Add fields the user can set per restore.
       type: object
+  supportsImport: true
   uiSchema:
     pitr:
       components:
