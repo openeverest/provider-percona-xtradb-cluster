@@ -5,6 +5,11 @@ metadata:
 spec:
   providerRef:
     name: percona-xtradb-cluster
+  # The cluster topology's enum declares proxysql as a valid proxy type;
+  # without an explicit topology, the provider's single declared component
+  # type (haproxy) is the only one accepted.
+  topology:
+    type: cluster
   components:
     engine:
       type: pxc

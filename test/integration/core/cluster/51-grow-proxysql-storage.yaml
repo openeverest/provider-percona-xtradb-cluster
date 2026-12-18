@@ -5,6 +5,8 @@ metadata:
 spec:
   providerRef:
     name: percona-xtradb-cluster
+  topology:
+    type: cluster
   components:
     engine:
       type: pxc
