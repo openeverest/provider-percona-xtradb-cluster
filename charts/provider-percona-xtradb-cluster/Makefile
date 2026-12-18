@@ -9,8 +9,9 @@ DISABLE_TELEMETRY ?= true
 
 .PHONY: prepare-chart
 prepare-chart:
+	# appVersion, the provider release, comes from the tagged commit
+	# (`make bump`): the image embeds what generate stamped with it.
 	yq eval -i '.version = "$(CHART_VERSION)"' Chart.yaml
-	yq eval -i '.appVersion = "$(VERSION)"' Chart.yaml
 	yq eval -i '.image.repository = "$(IMAGE_PREFIX)/$(PROVIDER_IMAGE_NAME)"' values.yaml
 	yq eval -i '.image.tag = "$(VERSION)"' values.yaml
 	yq eval -i '.operator.disableTelemetry = $(DISABLE_TELEMETRY)' values.yaml
