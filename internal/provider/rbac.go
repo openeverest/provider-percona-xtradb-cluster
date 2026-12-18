@@ -23,6 +23,9 @@ package provider
 // Allow tracking rollouts: an Instance has converged only once the cluster's
 // StatefulSets run their latest pod template.
 // +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=list;watch
+// Operator-version discovery (crVersion convergence reads the running
+// operator's Deployment image tag):
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=list;watch
 // +kubebuilder:rbac:groups=pxc.percona.com,resources=perconaxtradbclusters,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=pxc.percona.com,resources=perconaxtradbclusters/status,verbs=get
 // +kubebuilder:rbac:groups=pxc.percona.com,resources=perconaxtradbclusters/finalizers,verbs=update

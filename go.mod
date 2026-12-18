@@ -5,6 +5,7 @@ go 1.27.1
 require (
 	github.com/cert-manager/cert-manager v1.20.3
 	github.com/go-ini/ini v1.67.0
+	github.com/hashicorp/go-version v1.9.0
 	github.com/openeverest/monitoring-pmm/api v0.0.0-20261110082751-22ff528eb0dc
 	github.com/openeverest/openeverest/v2 v2.0.0-alpha.1
 	github.com/percona/percona-xtradb-cluster-operator v1.19.1
@@ -173,7 +174,6 @@ require (
 	github.com/gostaticanalysis/nilerr v0.1.2 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0 // indirect
 	github.com/hashicorp/go-immutable-radix/v2 v2.1.0 // indirect
-	github.com/hashicorp/go-version v1.9.0 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/hexops/gotextdiff v1.0.3 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect

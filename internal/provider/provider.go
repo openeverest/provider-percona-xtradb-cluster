@@ -54,7 +54,6 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 			Schedule: "0 4 * * *",
 		},
 		VolumeExpansionEnabled: true,
-		CRVersion:              "1.20.0",
 		PXC: &pxcv1.PXCSpec{
 			PodSpec: &pxcv1.PodSpec{
 				VolumeSpec: &pxcv1.VolumeSpec{
@@ -189,6 +188,14 @@ func SyncPXC(c *controller.Context) error {
 		ObjectMeta: meta,
 		Spec:       defaultSpec(),
 	}
+
+	// Converge CRVersion onto the bundled operator only with the owner's
+	// approval: the bump rolls the database one node at a time.
+	crVersion, err := convergedCRVersion(c)
+	if err != nil {
+		return err
+	}
+	pxc.Spec.CRVersion = crVersion
 
 	// Get the engine component spec
 	engine, ok := c.Instance().Spec.Components[common.ComponentEngine]

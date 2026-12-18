@@ -1,0 +1,178 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-crversion
+spec:
+  description: |
+    PerconaXtraDBCluster.spec.crVersion against a real PXC operator: a new
+    cluster leaves crVersion unset for the operator to pin to its own
+    version; an existing cluster whose crVersion lags the running operator
+    keeps it and surfaces a pending RollingRestart maintenance action rather
+    than being upgraded silently; once that action is approved, the provider
+    raises crVersion to the operator's version (which rolls the cluster one
+    node at a time).
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,pxc.pxc.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-xtradb-cluster
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-cluster
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: cluster-ready
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,pxc.pxc.percona.com,instance -o wide
+              kubectl -n "${NAMESPACE}" describe pod -l app.kubernetes.io/component=pxc || true
+
+    - name: new-cluster-gets-operator-version
+      try:
+        - script:
+            content: |
+              set -e
+              OPERATOR_IMAGE="$(kubectl get deployment/provider-percona-xtradb-cluster-operator -n provider-system \
+                -o jsonpath='{.spec.template.spec.containers[0].image}')"
+              # Strip any digest, then the registry/repo prefix up to the last
+              # colon, then a leading v — the same parsing operatorImageTag does.
+              OPERATOR_VERSION="$(echo "$OPERATOR_IMAGE" | sed -E 's/@.*$//; s/^.*://; s/^v//')"
+              CR_VERSION="$(kubectl get pxc.pxc.percona.com/pxc-crversion -n "${NAMESPACE}" -o jsonpath='{.spec.crVersion}')"
+              echo "operator=${OPERATOR_VERSION} crVersion=${CR_VERSION}"
+              test -n "${OPERATOR_VERSION}"
+              test "${CR_VERSION}" = "${OPERATOR_VERSION}"
+
+    - name: downgraded-crversion-requests-maintenance
+      try:
+        - script:
+            content: |
+              set -e
+              # Simulate a cluster whose CR fell behind the running operator
+              # (e.g. after a v1-to-v2 adoption): patch crVersion one step
+              # down directly on the operator CR (not far enough to cross a
+              # version the operator renders very differently, which could
+              # disrupt the running pods outside of what this test covers).
+              # The operator never reverts it on its own (setCRVersion only
+              # acts while crVersion is empty), so the next provider
+              # reconcile — triggered by this owned-resource spec change — is
+              # the only thing that can touch it from here.
+              OPERATOR_IMAGE="$(kubectl get deployment/provider-percona-xtradb-cluster-operator -n provider-system \
+                -o jsonpath='{.spec.template.spec.containers[0].image}')"
+              OPERATOR_VERSION="$(echo "$OPERATOR_IMAGE" | sed -E 's/@.*$//; s/^.*://; s/^v//')"
+              MA="$(echo "${OPERATOR_VERSION}" | cut -d. -f1)"
+              MI="$(echo "${OPERATOR_VERSION}" | cut -d. -f2)"
+              PA="$(echo "${OPERATOR_VERSION}" | cut -d. -f3)"
+              MA="${MA:-0}"; MI="${MI:-0}"; PA="${PA:-0}"
+              if [ "${PA}" -gt 0 ]; then PA=$((PA - 1))
+              elif [ "${MI}" -gt 0 ]; then MI=$((MI - 1)); PA=0
+              elif [ "${MA}" -gt 0 ]; then MA=$((MA - 1)); MI=0; PA=0
+              fi
+              DOWN_VERSION="${MA}.${MI}.${PA}"
+              echo "operator=${OPERATOR_VERSION} downgradingCrVersionTo=${DOWN_VERSION}"
+              kubectl patch pxc.pxc.percona.com/pxc-crversion -n "${NAMESPACE}" --type=merge \
+                -p "{\"spec\":{\"crVersion\":\"${DOWN_VERSION}\"}}"
+
+              for i in $(seq 1 30); do
+                SEVERITY="$(kubectl get instance/pxc-crversion -n "${NAMESPACE}" \
+                  -o jsonpath='{.status.pendingMaintenance[0].severity}' 2>/dev/null || true)"
+                [ "${SEVERITY}" = "RollingRestart" ] && break
+                sleep 2
+              done
+              echo "pendingMaintenance severity=${SEVERITY}"
+              test "${SEVERITY}" = "RollingRestart"
+
+              TOKEN="$(kubectl get instance/pxc-crversion -n "${NAMESPACE}" \
+                -o jsonpath='{.status.pendingMaintenance[0].approvalToken}')"
+              echo "pendingMaintenance approvalToken=${TOKEN}"
+              case "${TOKEN}" in upgrade-to-*) ;; *)
+                echo "unexpected: approvalToken does not name an upgrade: ${TOKEN}" >&2; exit 1 ;;
+              esac
+
+              # The bump must not have happened without approval.
+              CR_VERSION="$(kubectl get pxc.pxc.percona.com/pxc-crversion -n "${NAMESPACE}" -o jsonpath='{.spec.crVersion}')"
+              test "${CR_VERSION}" = "${DOWN_VERSION}"
+      catch:
+        - script:
+            content: kubectl get instance/pxc-crversion -n "${NAMESPACE}" -o yaml
+
+    - name: approving-maintenance-converges-crversion
+      try:
+        - script:
+            timeout: 120s
+            content: |
+              set -e
+              OPERATOR_IMAGE="$(kubectl get deployment/provider-percona-xtradb-cluster-operator -n provider-system \
+                -o jsonpath='{.spec.template.spec.containers[0].image}')"
+              OPERATOR_VERSION="$(echo "$OPERATOR_IMAGE" | sed -E 's/@.*$//; s/^.*://; s/^v//')"
+
+              TOKEN="$(kubectl get instance/pxc-crversion -n "${NAMESPACE}" \
+                -o jsonpath='{.status.pendingMaintenance[0].approvalToken}')"
+              echo "approving token=${TOKEN}"
+              kubectl patch instance/pxc-crversion -n "${NAMESPACE}" --type=merge \
+                -p "{\"spec\":{\"maintenance\":{\"approved\":\"${TOKEN}\"}}}"
+
+              for i in $(seq 1 60); do
+                CR_VERSION="$(kubectl get pxc.pxc.percona.com/pxc-crversion -n "${NAMESPACE}" -o jsonpath='{.spec.crVersion}' 2>/dev/null || true)"
+                PENDING0="$(kubectl get instance/pxc-crversion -n "${NAMESPACE}" \
+                  -o jsonpath='{.status.pendingMaintenance[0].approvalToken}' 2>/dev/null || true)"
+                [ "${CR_VERSION}" = "${OPERATOR_VERSION}" ] && [ -z "${PENDING0}" ] && break
+                sleep 2
+              done
+              echo "crVersion=${CR_VERSION} operator=${OPERATOR_VERSION} pendingToken=${PENDING0:-<none>}"
+              test "${CR_VERSION}" = "${OPERATOR_VERSION}"
+              test -z "${PENDING0}"
+
+        - script:
+            timeout: 10m
+            content: |
+              # The bump rolls the cluster one node at a time; wait for it to
+              # come back ready.
+              kubectl wait pxc.pxc.percona.com/pxc-crversion -n "${NAMESPACE}" \
+                --for=jsonpath='{.status.state}'=ready --timeout=9m
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pxc.pxc.percona.com,instance -o wide
+              kubectl get instance/pxc-crversion -n "${NAMESPACE}" -o yaml
+
+    - name: cleanup
+      try:
+        - script:
+            timeout: 180s
+            content: |
+              kubectl delete instance/pxc-crversion -n $NAMESPACE --ignore-not-found --wait=false && sleep 5
+              kubectl -n $NAMESPACE patch pxc.pxc.percona.com/pxc-crversion -p '{"metadata":{"finalizers":null}}' --type merge || true
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: pxc-crversion
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: pxc.percona.com/v1
+            kind: PerconaXtraDBCluster
+            name: pxc-crversion
+            for:
+              deletion: {}
+
+
+
+
+
+

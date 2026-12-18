@@ -126,6 +126,14 @@ local_resource(
     'provider-generate',
     'make -C {0} generate'.format(provider_dir),
     deps=['{0}/definition'.format(provider_dir)],
+    # `make generate` writes its own output files back under definition/
+    # (and under charts/.../generated/, which is not watched here). Ignoring
+    # those outputs prevents Tilt from re-triggering this resource on every
+    # run, which would otherwise create an endless generate loop.
+    ignore=[
+        '{0}/definition/backupclasses/zz_generated.backupclasses.go'.format(provider_dir),
+        '{0}/definition/backupclasses/zz_generated.backupclasses.yaml'.format(provider_dir),
+    ],
     labels=['provider'],
 )
 
