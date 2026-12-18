@@ -188,11 +188,13 @@ spec:
               properties:
                 replicas:
                   minimum: 1
+                resources: {}
                 schedulingPolicy:
                   properties:
                     affinity: {}
                     topologySpreadConstraints: {}
                 service: {}
+                storage: {}
                 type:
                   enum:
                     - haproxy
@@ -368,6 +370,61 @@ spec:
                 int: true
                 min: 1
                 required: true
+            proxyResources:
+              components:
+                cpu:
+                  fieldParams:
+                    defaultValue: 0.2
+                    label: CPU
+                    step: 0.1
+                  path: spec.components.proxy.resources.limits.cpu
+                  uiType: quantity
+                  validation:
+                    min: 0.2
+                memory:
+                  fieldParams:
+                    defaultValue: 0.25
+                    label: Memory
+                    step: 0.05
+                    unit: Gi
+                  path: spec.components.proxy.resources.limits.memory
+                  uiType: quantity
+                  validation:
+                    min: 0.1
+              groupType: line
+              uiType: group
+            proxyStorage:
+              components:
+                storageClass:
+                  dataSource:
+                    provider: storageClasses
+                  fieldParams:
+                    label: ProxySQL storage class
+                    modes:
+                      edit:
+                        disabled: true
+                      restore:
+                        disabled: true
+                  path: spec.components.proxy.storage.storageClass
+                  uiType: select
+                storageSize:
+                  fieldParams:
+                    defaultValue: 2
+                    label: ProxySQL disk
+                    unit: Gi
+                  path: spec.components.proxy.storage.size
+                  uiType: quantity
+                  validation:
+                    int: true
+                    min: 1
+                    modes:
+                      edit:
+                        celExpressions:
+                          - celExpr: '!has(spec.components.proxy.storage) || !has(original.spec.components.proxy.storage) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size'
+                            message: Disk size cannot be decreased
+              description: 'Only applies to ProxySQL: HAProxy holds no data.'
+              groupType: line
+              uiType: group
             proxyType:
               fieldParams:
                 defaultValue: haproxy
@@ -384,6 +441,8 @@ spec:
           componentsOrder:
             - proxyType
             - proxyNodes
+            - proxyResources
+            - proxyStorage
             - proxyExposure
             - proxyConfiguration
           description: Configure a single proxy type for the cluster.

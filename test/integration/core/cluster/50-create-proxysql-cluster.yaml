@@ -1,0 +1,26 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-proxysql
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  # The cluster topology's enum declares proxysql as a valid proxy type;
+  # without an explicit topology, the provider's single declared component
+  # type (haproxy) is the only one accepted.
+  topology:
+    type: cluster
+  components:
+    engine:
+      type: pxc
+      replicas: 3
+      storage:
+        size: 10Gi
+        storageClass: standard
+    proxy:
+      type: proxysql
+      replicas: 1
+      # resources and storage are both unset, to cover the provider's
+      # defaults: fixed CPU/memory requests and limits, and a 2Gi
+      # PersistentVolumeClaim on the engine's storage class.
+

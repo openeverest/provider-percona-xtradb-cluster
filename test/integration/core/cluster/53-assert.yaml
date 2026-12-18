@@ -1,0 +1,17 @@
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: test-pxc-proxysql
+spec:
+  proxysql:
+    enabled: true
+    size: 2
+    # The pre-existing emptyDir (simulating a cluster created before this
+    # provider rendered a PersistentVolumeClaim by default, or a v1 cluster
+    # whose adopted PerconaXtraDBCluster still carries one) is left alone:
+    # the provider never turns it into a PersistentVolumeClaim, since a
+    # StatefulSet's volume claim templates are immutable.
+    volumeSpec:
+      emptyDir: {}
+      (persistentVolumeClaim == null): true
+

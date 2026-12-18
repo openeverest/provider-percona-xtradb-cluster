@@ -237,16 +237,20 @@ func SyncPXC(c *controller.Context) error {
 	proxies := proxyReplicas(c)
 	// Proxies hold no data, so their replicas may share a node.
 	proxyAntiAffinityKey := pxcv1.AffinityTopologyKeyOff
+	resources := proxyResources(proxy)
 
 	if proxyType == common.ProxyTypeProxySQL {
 		pxc.Spec.HAProxy = nil
+		volumeSpec, err := proxySQLVolumeSpec(c, proxy, engine.Storage)
+		if err != nil {
+			return fmt.Errorf("configure ProxySQL storage: %w", err)
+		}
 		pxc.Spec.ProxySQL = &pxcv1.ProxySQLSpec{
 			PodSpec: pxcv1.PodSpec{
-				Enabled: true,
-				Size:    proxies,
-				VolumeSpec: &pxcv1.VolumeSpec{
-					EmptyDir: &corev1.EmptyDirVolumeSource{},
-				},
+				Enabled:    true,
+				Size:       proxies,
+				Resources:  resources,
+				VolumeSpec: volumeSpec,
 			},
 		}
 		applyScheduling(&pxc.Spec.ProxySQL.PodSpec, proxy.SchedulingPolicy, naming.LabelsProxySQL(pxc), proxyAntiAffinityKey)
@@ -256,6 +260,7 @@ func SyncPXC(c *controller.Context) error {
 		}
 		pxc.Spec.HAProxy.Enabled = true
 		pxc.Spec.HAProxy.Size = proxies
+		pxc.Spec.HAProxy.Resources = resources
 		pxc.Spec.ProxySQL = nil
 		applyScheduling(&pxc.Spec.HAProxy.PodSpec, proxy.SchedulingPolicy, naming.LabelsHAProxy(pxc), proxyAntiAffinityKey)
 	}

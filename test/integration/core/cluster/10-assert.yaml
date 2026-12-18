@@ -22,6 +22,13 @@ spec:
     proxy:
       type: haproxy
       replicas: 1
+      resources:
+        limits:
+          cpu: "500m"
+          memory: 512Mi
+        requests:
+          cpu: "250m"
+          memory: 256Mi
 ---
 apiVersion: pxc.percona.com/v1
 kind: PerconaXtraDBCluster
@@ -53,6 +60,13 @@ spec:
   haproxy:
     enabled: true
     size: 1
+    resources:
+      limits:
+        cpu: "500m"
+        memory: 512Mi
+      requests:
+        cpu: "250m"
+        memory: 256Mi
     affinity:
       antiAffinityTopologyKey: none
     (topologySpreadConstraints == null): true
