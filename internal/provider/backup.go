@@ -3,12 +3,16 @@ package provider
 import (
 	"context"
 	"fmt"
+	"path"
 	"time"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	s3class "github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/provider-percona-xtradb-cluster/definition/backupclasses"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -243,7 +247,7 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 		}, nil
 	}
 
-	opBackupName, desiredPITR, pending, err := resolveRestoreSource(c, restore, opRef)
+	opBackupName, backupSource, desiredPITR, pending, err := resolveRestoreSource(c, restore, opRef)
 	if err != nil {
 		return controller.RestoreExecutionStatus{}, err
 	}
@@ -261,9 +265,10 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 		opRestore = &pxcv1.PerconaXtraDBClusterRestore{
 			ObjectMeta: metav1.ObjectMeta{Name: restore.Name, Namespace: restore.Namespace},
 			Spec: pxcv1.PerconaXtraDBClusterRestoreSpec{
-				PXCCluster: restore.Spec.InstanceRef.Name,
-				BackupName: opBackupName,
-				PITR:       desiredPITR,
+				PXCCluster:   restore.Spec.InstanceRef.Name,
+				BackupName:   opBackupName,
+				BackupSource: backupSource,
+				PITR:         desiredPITR,
 			},
 		}
 
@@ -320,8 +325,12 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 }
 
 // resolveRestoreSource translates the Restore's data source into the operator
-// inputs: the name of the PerconaXtraDBClusterBackup to restore from, and the
-// PITR block when rolling a binlog stream forward.
+// inputs: either the name of the PerconaXtraDBClusterBackup to restore from
+// (opBackupName) or, for a Backup with origin.type External, the
+// PXCBackupStatus the operator restores straight off a BackupStorage
+// (backupSource); the two are mutually exclusive, matching
+// PerconaXtraDBClusterRestoreSpec's own CheckNsetDefaults. desiredPITR is
+// the PITR block when rolling a binlog stream forward.
 //
 // A non-nil RestoreExecutionStatus means the source is not usable yet (or at
 // all) and the caller should surface that status verbatim.
@@ -329,15 +338,16 @@ func resolveRestoreSource(
 	c *controller.Context,
 	restore *backupv1alpha1.Restore,
 	opRef *common.TypedObjectRef,
-) (string, *pxcv1.PITR, *controller.RestoreExecutionStatus, error) {
+) (string, *pxcv1.PXCBackupStatus, *pxcv1.PITR, *controller.RestoreExecutionStatus, error) {
 	switch restore.Spec.DataSource.Type {
 	case backupv1alpha1.DataSourceTypeBackup:
-		name, pending, err := resolveBackupSource(c, restore, opRef)
-		return name, nil, pending, err
+		name, backupSource, pending, err := resolveBackupSource(c, restore, opRef)
+		return name, backupSource, nil, pending, err
 	case backupv1alpha1.DataSourceTypePointInTime:
-		return resolvePointInTimeSource(c, restore, opRef)
+		name, pitr, pending, err := resolvePointInTimeSource(c, restore, opRef)
+		return name, nil, pitr, pending, err
 	default:
-		return "", nil, &controller.RestoreExecutionStatus{
+		return "", nil, nil, &controller.RestoreExecutionStatus{
 			State:              backupv1alpha1.RestoreStateFailed,
 			Message:            fmt.Sprintf("Unsupported dataSource type %q", restore.Spec.DataSource.Type),
 			OperatorRestoreRef: opRef,
@@ -345,16 +355,19 @@ func resolveRestoreSource(
 	}
 }
 
-// resolveBackupSource restores the state captured by a named Backup CR. The
-// Backup mirrors an operator backup of the same name.
+// resolveBackupSource restores the state captured by a named Backup CR.
+// A Backup with origin.type Instance mirrors an operator backup of the same
+// name, named by the returned opBackupName. A Backup with origin.type
+// External has no operator backup to resolve: resolveExternalBackupSource
+// builds a backupSource that restores straight off its BackupStorage.
 func resolveBackupSource(
 	c *controller.Context,
 	restore *backupv1alpha1.Restore,
 	opRef *common.TypedObjectRef,
-) (string, *controller.RestoreExecutionStatus, error) {
+) (string, *pxcv1.PXCBackupStatus, *controller.RestoreExecutionStatus, error) {
 	ref := restore.Spec.DataSource.Backup
 	if ref == nil || ref.BackupRef.Name == "" {
-		return "", &controller.RestoreExecutionStatus{
+		return "", nil, &controller.RestoreExecutionStatus{
 			State:              backupv1alpha1.RestoreStateFailed,
 			Message:            "Restore dataSource.backup.backupRef.name is required",
 			OperatorRestoreRef: opRef,
@@ -365,24 +378,121 @@ func resolveBackupSource(
 	if err := c.Client().Get(c.Context(),
 		client.ObjectKey{Namespace: restore.Namespace, Name: ref.BackupRef.Name}, sourceBackup); err != nil {
 		if apierrors.IsNotFound(err) {
-			return "", &controller.RestoreExecutionStatus{
+			return "", nil, &controller.RestoreExecutionStatus{
 				State:              backupv1alpha1.RestoreStatePending,
 				Message:            "Waiting for source Backup",
 				OperatorRestoreRef: opRef,
 			}, nil
 		}
-		return "", nil, fmt.Errorf("get source Backup %q: %w", ref.BackupRef.Name, err)
+		return "", nil, nil, fmt.Errorf("get source Backup %q: %w", ref.BackupRef.Name, err)
 	}
 
 	if sourceBackup.Status.State == backupv1alpha1.BackupStateFailed {
-		return "", &controller.RestoreExecutionStatus{
+		return "", nil, &controller.RestoreExecutionStatus{
 			State:              backupv1alpha1.RestoreStateFailed,
 			Message:            "Source Backup failed; cannot restore",
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 
-	return sourceBackup.Name, nil, nil
+	if sourceBackup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+		backupSource, pending, err := resolveExternalBackupSource(c, sourceBackup, opRef)
+		return "", backupSource, pending, err
+	}
+
+	return sourceBackup.Name, nil, nil, nil
+}
+
+// resolveExternalBackupSource builds the operator's PXCBackupStatus ("backupSource")
+// that restores a Backup with origin.type External directly from the
+// BackupStorage it lives in, without any PerconaXtraDBClusterBackup object:
+// its destination (bucket + origin.external.path, as ImportBackups laid it
+// out) and the storage's own S3 connection settings.
+func resolveExternalBackupSource(
+	c *controller.Context,
+	sourceBackup *backupv1alpha1.Backup,
+	opRef *common.TypedObjectRef,
+) (*pxcv1.PXCBackupStatus, *controller.RestoreExecutionStatus, error) {
+	external := sourceBackup.Spec.Origin.External
+	if external == nil || external.Path == "" {
+		return nil, &controller.RestoreExecutionStatus{
+			State:              backupv1alpha1.RestoreStateFailed,
+			Message:            "External source Backup is missing origin.external.path",
+			OperatorRestoreRef: opRef,
+		}, nil
+	}
+
+	bs, err := c.BackupStorage(sourceBackup.Spec.StorageRef.Name)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, &controller.RestoreExecutionStatus{
+				State:              backupv1alpha1.RestoreStatePending,
+				Message:            fmt.Sprintf("Waiting for BackupStorage %q", sourceBackup.Spec.StorageRef.Name),
+				OperatorRestoreRef: opRef,
+			}, nil
+		}
+		return nil, nil, fmt.Errorf("get BackupStorage %q: %w", sourceBackup.Spec.StorageRef.Name, err)
+	}
+	if bs.Spec.Location.ObjectStore == nil {
+		return nil, &controller.RestoreExecutionStatus{
+			State:              backupv1alpha1.RestoreStateFailed,
+			Message:            fmt.Sprintf("BackupStorage %q has no objectStore location", bs.Name),
+			OperatorRestoreRef: opRef,
+		}, nil
+	}
+	credRef := bs.Spec.Authentication.CredentialsSecretRef
+	if credRef == nil {
+		return nil, &controller.RestoreExecutionStatus{
+			State:              backupv1alpha1.RestoreStateFailed,
+			Message:            fmt.Sprintf("BackupStorage %q has no credentials secret", bs.Name),
+			OperatorRestoreRef: opRef,
+		}, nil
+	}
+
+	s3params, _, err := c.BackupStorageS3(bs)
+	if err != nil {
+		return nil, &controller.RestoreExecutionStatus{
+			State:              backupv1alpha1.RestoreStateFailed,
+			Message:            fmt.Sprintf("backup storage %q cannot be used: %v", bs.Name, err),
+			OperatorRestoreRef: opRef,
+		}, nil
+	}
+	tls, err := c.BackupStorageTLS(bs, backupclasses.TLSSupport(backupClassName, s3class.ClassName))
+	if err != nil {
+		return nil, &controller.RestoreExecutionStatus{
+			State:              backupv1alpha1.RestoreStateFailed,
+			Message:            fmt.Sprintf("backup storage %q cannot be used: %v", bs.Name, err),
+			OperatorRestoreRef: opRef,
+		}, nil
+	}
+
+	// Mirrors how renderBackupStorage folds the storage's prefix into a
+	// single Bucket field: the operator parses both back out (BucketAndPrefix).
+	fullBucket := path.Join(bs.Spec.Location.ObjectStore.Bucket, bs.Spec.Location.ObjectStore.Prefix)
+
+	s3Spec := &pxcv1.BackupStorageS3Spec{
+		Bucket:            fullBucket,
+		CredentialsSecret: credRef.Name,
+		Region:            s3params.Region,
+		EndpointURL:       s3params.EndpointURL,
+	}
+	if ref := tls.CASecretKeyRef; ref != nil {
+		s3Spec.CABundle = &corev1.SecretKeySelector{
+			LocalObjectReference: corev1.LocalObjectReference{Name: ref.Name},
+			Key:                  ref.Key,
+		}
+	}
+
+	status := &pxcv1.PXCBackupStatus{
+		StorageType: pxcv1.BackupStorageS3,
+		S3:          s3Spec,
+	}
+	status.Destination.SetS3Destination(fullBucket, external.Path)
+	if tls.InsecureSkipVerify {
+		status.VerifyTLS = ptrTo(false)
+	}
+
+	return status, nil, nil
 }
 
 // resolvePointInTimeSource rolls a binlog stream forward to a recovery target.

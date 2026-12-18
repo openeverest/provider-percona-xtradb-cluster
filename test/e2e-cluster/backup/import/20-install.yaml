@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: seaweedfs-credentials
+type: Opaque
+data:
+  AWS_ACCESS_KEY_ID: c2Vhd2VlZGZzYWRtaW4=     # seaweedfsadmin
+  AWS_SECRET_ACCESS_KEY: c2Vhd2VlZGZzYWRtaW4= # seaweedfsadmin
+---
+apiVersion: backup.openeverest.io/v1alpha1
+kind: BackupStorage
+metadata:
+  name: seaweedfs-storage
+spec:
+  backupStorageClassRef:
+    name: s3
+  location:
+    objectStore:
+      bucket: everest-operator
+  parameters:
+    region: us-east-1
+    endpointURL: http://seaweedfs.seaweedfs.svc.cluster.local
+    forcePathStyle: true
+    implementation: other
+  authentication:
+    mode: AccessKey
+    credentialsSecretRef:
+      name: seaweedfs-credentials
+

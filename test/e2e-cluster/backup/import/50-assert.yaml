@@ -1,0 +1,14 @@
+apiVersion: backup.openeverest.io/v1alpha1
+kind: Backup
+metadata:
+  name: pxc-import-src-backup
+spec:
+  origin:
+    type: Instance
+    instanceRef:
+      name: pxc-import-src
+  classRef:
+    name: pxc
+  storageRef:
+    name: seaweedfs-storage
+
