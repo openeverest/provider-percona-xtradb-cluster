@@ -32,7 +32,11 @@ var unverifiableFields = map[string]string{
 	// kind only takes effect together with issuer.name (the harness probes
 	// one field at a time).
 	"spec.parameters.tls.issuer.kind": "applies only with issuer.name set; see TestConfigureTLS",
-
+	// storage only applies to ProxySQL, but the harness's probe Instance
+	// always gets the topology's default proxy type (haproxy); see
+	// TestProxySQLVolumeSpec and TestBuildProxySQLPVC.
+	"spec.components.proxy.storage.size":         "applies only when proxy.type is proxysql, which the harness's probe Instance never sets; see TestBuildProxySQLPVC",
+	"spec.components.proxy.storage.storageClass": "applies only when proxy.type is proxysql, which the harness's probe Instance never sets; see TestBuildProxySQLPVC",
 }
 
 func TestUISchemaIsReconciled(t *testing.T) {

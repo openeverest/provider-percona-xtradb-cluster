@@ -172,6 +172,57 @@ spec:
         - assert:
             file: 41-assert.yaml
 
+    - name: create-proxysql-cluster
+      try:
+        - apply:
+            file: 50-create-proxysql-cluster.yaml
+        - assert:
+            file: 50-assert.yaml
+
+    - name: grow-proxysql-storage
+      try:
+        - apply:
+            file: 51-grow-proxysql-storage.yaml
+        - assert:
+            file: 51-assert.yaml
+
+    # Simulate a ProxySQL StatefulSet that already exists with an emptyDir:
+    # either a cluster created before this provider defaulted ProxySQL to a
+    # PersistentVolumeClaim, or a v1 cluster this provider adopted whose
+    # PerconaXtraDBCluster still carries one in spec.proxysql.volumeSpec.
+    - name: simulate-existing-emptydir
+      try:
+        - script:
+            content: |
+              kubectl patch pxc.pxc.percona.com/test-pxc-proxysql -n "$NAMESPACE" --type=merge \
+                -p '{"spec":{"proxysql":{"volumeSpec":{"emptyDir":{},"persistentVolumeClaim":null}}}}'
+
+    - name: update-proxysql-cluster-keeps-emptydir
+      try:
+        - apply:
+            file: 53-update-proxysql-cluster.yaml
+        - assert:
+            file: 53-assert.yaml
+
+    - name: delete-proxysql-cluster
+      try:
+        - script:
+            content: |
+              kubectl -n $NAMESPACE delete instance/test-pxc-proxysql pxc.pxc.percona.com/test-pxc-proxysql --wait=false --ignore-not-found && sleep 5
+              kubectl -n $NAMESPACE patch pxc.pxc.percona.com/test-pxc-proxysql -p '{"metadata":{"finalizers":null}}' --type merge || true
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-pxc-proxysql
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: pxc.percona.com/v1
+            kind: PerconaXtraDBCluster
+            name: test-pxc-proxysql
+            for:
+              deletion: {}
+
     - name: delete-cluster
       try:
         - script:

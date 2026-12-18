@@ -1,0 +1,22 @@
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-proxysql
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  components:
+    engine:
+      type: pxc
+      replicas: 3
+      storage:
+        size: 10Gi
+        storageClass: standard
+    proxy:
+      type: proxysql
+      replicas: 2
+      storage:
+        # A StatefulSet's volume claim templates are immutable, so this must
+        # not turn the emptyDir patched in below into a PersistentVolumeClaim.
+        size: 20Gi
+

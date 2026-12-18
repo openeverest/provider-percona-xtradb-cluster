@@ -20,6 +20,7 @@ import (
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -48,6 +49,13 @@ func component(name string, mutate func(*corev1alpha1.ComponentSpec)) func(*core
 // proxyType sets the proxy component's type.
 func proxyType(t string) func(*corev1alpha1.Instance) {
 	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) { c.Type = t })
+}
+
+// proxyStorage sets the proxy component's storage.
+func proxyStorage(size string) func(*corev1alpha1.Instance) {
+	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+		c.Storage = &corev1alpha1.Storage{Size: resource.MustParse(size)}
+	})
 }
 
 // pitr enables backups on storages, with PITR on each one given parameters.
@@ -141,6 +149,18 @@ func TestValidate(t *testing.T) {
 			name:   "zero proxy replicas",
 			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) { c.Replicas = new(int32(0)) }),
 			want:   []string{"spec.components[proxy].replicas"},
+		},
+		{
+			name:   "storage on an HAProxy proxy is rejected",
+			mutate: proxyStorage("5Gi"),
+			want:   []string{"spec.components[proxy].storage"},
+		},
+		{
+			name: "storage on a ProxySQL proxy is allowed",
+			mutate: func(in *corev1alpha1.Instance) {
+				proxyType(common.ProxyTypeProxySQL)(in)
+				proxyStorage("5Gi")(in)
+			},
 		},
 		{name: "PITR on one storage", mutate: pitr(`{"timeBetweenUploads":60}`)},
 		{
