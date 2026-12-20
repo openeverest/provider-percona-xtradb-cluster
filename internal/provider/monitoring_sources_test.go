@@ -233,6 +233,21 @@ func monSecret(name string, data map[string]string) *corev1.Secret {
 	return s
 }
 
+// monControlled makes the test Instance the controller owner of obj, as
+// Context.Apply does, and returns obj. A fixture standing for an object an
+// earlier Sync applied needs it: Apply refuses to write into an object the
+// Instance does not control.
+func monControlled[T client.Object](obj T) T {
+	obj.SetOwnerReferences([]metav1.OwnerReference{{
+		APIVersion: corev1alpha1.GroupVersion.String(),
+		Kind:       "Instance",
+		Name:       monTestInstance,
+		UID:        "instance-uid",
+		Controller: new(true),
+	}})
+	return obj
+}
+
 func monPMMCredentials() *corev1.Secret {
 	return monSecret("pmm-prod-credentials", map[string]string{pmmTokenKey: "glsa_token"})
 }
