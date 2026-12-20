@@ -89,7 +89,8 @@ func TestSyncMonitorCredentialMirrorsTheOperatorMonitorUser(t *testing.T) {
 
 func TestSyncMonitorCredentialFollowsARotatedPassword(t *testing.T) {
 	t.Parallel()
-	stale := monSecret("db-monitoring-monitor", map[string]string{"username": "monitor", "password": "old"})
+	// The mirror an earlier Sync applied, so the Instance controls it.
+	stale := monControlled(monSecret("db-monitoring-monitor", map[string]string{"username": "monitor", "password": "old"}))
 	c := monitoringContext(t, []corev1alpha1.InstanceMonitoringDestination{monEntry("releem", "releem")},
 		connectionObjects(usersSecret("new"), stale)...)
 
