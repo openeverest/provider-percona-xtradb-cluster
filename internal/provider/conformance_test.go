@@ -37,6 +37,12 @@ var unverifiableFields = map[string]string{
 	// TestProxySQLVolumeSpec and TestBuildProxySQLPVC.
 	"spec.components.proxy.storage.size":         "applies only when proxy.type is proxysql, which the harness's probe Instance never sets; see TestBuildProxySQLPVC",
 	"spec.components.proxy.storage.storageClass": "applies only when proxy.type is proxysql, which the harness's probe Instance never sets; see TestBuildProxySQLPVC",
+	// Source ranges are intentionally only propagated for LoadBalancer; the
+	// conformance harness probes their paths with ClusterIP, so the upstream
+	// CR correctly has no observable range value. Exposure unit tests cover
+	// LoadBalancer, ClusterIP, and NodePort behavior.
+	"spec.components.engine.service.loadBalancerService.sourceRanges": "only propagated for LoadBalancer; the harness probes with ClusterIP; see TestBuildServiceExposeSourceRanges",
+	"spec.components.proxy.service.loadBalancerService.sourceRanges":  "only propagated for LoadBalancer; the harness probes with ClusterIP; see TestBuildServiceExposeSourceRanges",
 }
 
 func TestUISchemaIsReconciled(t *testing.T) {
