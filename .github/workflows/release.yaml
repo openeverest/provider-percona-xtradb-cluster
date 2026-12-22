@@ -59,8 +59,16 @@ jobs:
             exit 1
           fi
 
+      # Pinned, rather than "latest": Helm v4's OCI push (azure/setup-helm's
+      # default) intermittently fails against GHCR with
+      # `failed to perform "Tag" on destination: sha256:...: not found`
+      # right after a successful blob upload — an eventual-consistency race
+      # between GHCR and the new OCI client. v3.17.3 pushes the same chart
+      # reliably. Revisit once a Helm v4 release is confirmed fixed.
       - name: Install Helm
         uses: azure/setup-helm@dda3372f752e03dde6b3237bc9431cdc2f7a02a2 # v5.0.0
+        with:
+          version: v3.17.3
 
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
