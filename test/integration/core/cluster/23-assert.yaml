@@ -11,9 +11,23 @@ spec:
       replicas: 5
       service:
         serviceType: ClusterIP
+        annotations:
+          test-annotation: "engine-cluster-ip"
+        loadBalancerService:
+          sourceRanges:
+            - "10.0.0.0/8"
+            - "192.168.1.100"
     proxy:
       type: haproxy
       replicas: 1
+      service:
+        serviceType: ClusterIP
+        annotations:
+          test-annotation: "proxy-cluster-ip"
+        loadBalancerService:
+          sourceRanges:
+            - "172.16.0.0/12"
+            - "192.168.1.101"
 status:
   phase: Provisioned
   (conditions[?type == 'Ready'].status | [0]): "True"
@@ -27,6 +41,15 @@ spec:
     size: 5
     expose:
       type: ClusterIP
+      annotations:
+        test-annotation: "engine-cluster-ip"
+      (loadBalancerSourceRanges == null): true
+  haproxy:
+    exposePrimary:
+      type: ClusterIP
+      annotations:
+        test-annotation: "proxy-cluster-ip"
+      (loadBalancerSourceRanges == null): true
 status:
   state: ready
   pxc:

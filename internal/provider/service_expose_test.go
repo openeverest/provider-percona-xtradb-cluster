@@ -112,3 +112,30 @@ func TestApplyServiceExpose(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildServiceExposeSourceRanges(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name        string
+		serviceType corev1.ServiceType
+		wantRanges  []string
+	}{
+		{name: "LoadBalancer", serviceType: corev1.ServiceTypeLoadBalancer, wantRanges: []string{"10.0.0.0/8", "192.168.1.100/32"}},
+		{name: "ClusterIP", serviceType: corev1.ServiceTypeClusterIP},
+		{name: "NodePort", serviceType: corev1.ServiceTypeNodePort},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			expose := buildServiceExpose(&corev1alpha1.Service{
+				ServiceType: tt.serviceType,
+				Annotations: map[string]string{"a": "b"},
+				LoadBalancerService: &corev1alpha1.LoadBalancerService{
+					SourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
+				},
+			})
+			assert.Equal(t, tt.serviceType, expose.Type)
+			assert.Equal(t, map[string]string{"a": "b"}, expose.Annotations)
+			assert.Equal(t, tt.wantRanges, expose.LoadBalancerSourceRanges)
+		})
+	}
+}

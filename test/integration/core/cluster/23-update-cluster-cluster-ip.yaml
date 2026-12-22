@@ -20,7 +20,22 @@ spec:
         size: 25Gi
       service:
         serviceType: ClusterIP
+        annotations:
+          test-annotation: "engine-cluster-ip"
+        # Retained in the Instance but omitted from the upstream CR for ClusterIP.
+        loadBalancerService:
+          sourceRanges:
+            - "10.0.0.0/8"
+            - "192.168.1.100"
     proxy:
       type: haproxy
       replicas: 1
+      service:
+        serviceType: ClusterIP
+        annotations:
+          test-annotation: "proxy-cluster-ip"
+        loadBalancerService:
+          sourceRanges:
+            - "172.16.0.0/12"
+            - "192.168.1.101"
 

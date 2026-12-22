@@ -280,6 +280,48 @@ spec:
               uiType: select
               validation:
                 required: true
+            engineServiceAnnotations:
+              fieldParams:
+                addButtonLabel: Add annotation
+                helperText: Annotations added to the engine Service, such as cloud load balancer settings (e.g. service.beta.kubernetes.io/aws-load-balancer-type).
+                label: Service annotations
+              itemTemplate:
+                components:
+                  key:
+                    fieldParams:
+                      label: Key
+                      placeholder: service.beta.kubernetes.io/aws-load-balancer-type
+                    path: key
+                    uiType: text
+                    validation:
+                      max: 253
+                      required: true
+                  value:
+                    fieldParams:
+                      label: Value
+                    path: value
+                    uiType: text
+                    validation:
+                      required: true
+                groupType: line
+                uiType: group
+              path: spec.components.engine.service.annotations
+              uiType: map
+            engineSourceRanges:
+              fieldParams:
+                addButtonLabel: Add range
+                helperText: Only applies when Direct database exposure is LoadBalancer. Ignored for ClusterIP and NodePort. Specify allowed source IP ranges in CIDR notation; leave empty to allow any source.
+                label: Load balancer source ranges
+              itemTemplate:
+                fieldParams:
+                  placeholder: 10.0.0.0/8
+                uiType: text
+                validation:
+                  regex:
+                    message: Use CIDR notation, e.g. 10.0.0.0/8 or ::/0
+                    pattern: ^[0-9a-fA-F:.]+/[0-9]{1,3}$
+              path: spec.components.engine.service.loadBalancerService.sourceRanges
+              uiType: list
             podSchedulingPolicy:
               components:
                 policy:
@@ -310,6 +352,8 @@ spec:
             - configuration
             - podSchedulingPolicy
             - engineExposure
+            - engineServiceAnnotations
+            - engineSourceRanges
           description: Configure advanced PXC settings.
           label: Advanced configuration
         databaseVersion:
@@ -393,6 +437,48 @@ spec:
                     min: 0.1
               groupType: line
               uiType: group
+            proxyServiceAnnotations:
+              fieldParams:
+                addButtonLabel: Add annotation
+                helperText: Annotations added to the proxy Service, such as cloud load balancer settings (e.g. service.beta.kubernetes.io/aws-load-balancer-type).
+                label: Service annotations
+              itemTemplate:
+                components:
+                  key:
+                    fieldParams:
+                      label: Key
+                      placeholder: service.beta.kubernetes.io/aws-load-balancer-type
+                    path: key
+                    uiType: text
+                    validation:
+                      max: 253
+                      required: true
+                  value:
+                    fieldParams:
+                      label: Value
+                    path: value
+                    uiType: text
+                    validation:
+                      required: true
+                groupType: line
+                uiType: group
+              path: spec.components.proxy.service.annotations
+              uiType: map
+            proxySourceRanges:
+              fieldParams:
+                addButtonLabel: Add range
+                helperText: Only applies when Exposure is LoadBalancer. Ignored for ClusterIP and NodePort. Specify allowed source IP ranges in CIDR notation; leave empty to allow any source.
+                label: Load balancer source ranges
+              itemTemplate:
+                fieldParams:
+                  placeholder: 10.0.0.0/8
+                uiType: text
+                validation:
+                  regex:
+                    message: Use CIDR notation, e.g. 10.0.0.0/8 or ::/0
+                    pattern: ^[0-9a-fA-F:.]+/[0-9]{1,3}$
+              path: spec.components.proxy.service.loadBalancerService.sourceRanges
+              uiType: list
             proxyStorage:
               components:
                 storageClass:
@@ -444,6 +530,8 @@ spec:
             - proxyResources
             - proxyStorage
             - proxyExposure
+            - proxyServiceAnnotations
+            - proxySourceRanges
             - proxyConfiguration
           description: Configure a single proxy type for the cluster.
           label: Proxy
