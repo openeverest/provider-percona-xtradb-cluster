@@ -151,9 +151,8 @@ func TestValidate(t *testing.T) {
 			want:   []string{"spec.components[proxy].replicas"},
 		},
 		{
-			name:   "storage on an HAProxy proxy is rejected",
+			name:   "storage on an HAProxy proxy is allowed but ignored by Sync",
 			mutate: proxyStorage("5Gi"),
-			want:   []string{"spec.components[proxy].storage"},
 		},
 		{
 			name: "storage on a ProxySQL proxy is allowed",

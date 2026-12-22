@@ -57,10 +57,11 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 		if proxy.Replicas != nil && *proxy.Replicas < 1 {
 			errs = append(errs, field.Invalid(proxyPath.Child("replicas"), *proxy.Replicas, "must be at least 1"))
 		}
-		if proxy.Storage != nil && proxy.Type != common.ProxyTypeProxySQL {
-			errs = append(errs, field.Invalid(proxyPath.Child("storage"), field.OmitValueType{},
-				"only applies to the proxysql proxy type; haproxy holds no data"))
-		}
+		// proxy.Storage is accepted regardless of proxy type: the UI wizard's
+		// topology has no way to hide the "ProxySQL disk" field only when
+		// another field (proxy type) has a given value, so it always sends
+		// proxy.storage, even with the default HAProxy type, which holds no
+		// data. Sync ignores it for HAProxy; see proxySQLVolumeSpec.
 	}
 
 	errs = append(errs, validatePITR(instance.Spec.Backup)...)
