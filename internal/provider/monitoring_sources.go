@@ -110,7 +110,7 @@ func applyMonitoring(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster, pro
 	if err := applyPMM(c, pxc, live, required.Integrations[pmmIntegration]); err != nil {
 		return err
 	}
-	return applyMetricsExporter(pxc, live, required.Metrics, providerSpec)
+	return applyMetricsExporter(c, pxc, live, required.Metrics, providerSpec)
 }
 
 // applyPMM renders spec.pmm from the Instance's pmm binding, turns PMM off once
