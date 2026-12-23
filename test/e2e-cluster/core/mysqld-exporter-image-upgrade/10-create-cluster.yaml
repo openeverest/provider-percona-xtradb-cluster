@@ -1,0 +1,37 @@
+# Single-node + HAProxy is the smallest topology the operator will actually
+# start. spec.monitoring.sources.metrics.policy: Always turns on the
+# mysqld_exporter sidecar immediately, without needing a monitoring
+# destination/binding.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pxc-exporter-upgrade
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  topology:
+    type: cluster
+  monitoring:
+    sources:
+      metrics:
+        policy: Always
+  components:
+    engine:
+      type: pxc
+      # Single replica: no failover target, so the mysqld_exporter image
+      # bump below must be classified as MaintenanceDowntime, not
+      # MaintenanceRollingRestart.
+      replicas: 1
+      storage:
+        size: 1Gi
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
+        requests:
+          cpu: 600m
+          memory: 1Gi
+    proxy:
+      type: haproxy
+      replicas: 1
+

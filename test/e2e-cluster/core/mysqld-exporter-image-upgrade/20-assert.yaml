@@ -1,0 +1,19 @@
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: pxc-exporter-upgrade
+status:
+  state: ready
+  pxc:
+    ready: 1
+spec:
+  (pxc.sidecars[?name == 'mysqld-exporter'] | [0].name): mysqld-exporter
+---
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: pxc-exporter-upgrade
+status:
+  phase: Provisioned
+  (conditions[?type == 'Ready'].status | [0]): "True"
+

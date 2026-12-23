@@ -1,0 +1,182 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-mysqld-exporter-image-upgrade
+spec:
+  description: |
+    Regression test for the maintenance-severity/sidecar-gating fix ported
+    from provider-percona-postgresql#151: the mysqld_exporter sidecar's
+    image floats with the provider's own version catalog rather than an
+    Instance field the owner controls. Simulate an adopted cluster that
+    already runs an exporter image other than today's catalog default: the
+    provider must hold that image - not silently overwrite it, which would
+    roll every PXC pod outside any maintenance window - and instead surface
+    a pending maintenance action. Because the engine has a single replica
+    here, that action must be classified Downtime, not RollingRestart:
+    there is no second replica to fail over to while the pod restarts. Once
+    approved, the image converges to the catalog default and the cluster
+    stays ready.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,perconaxtradbclusters.pxc.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-xtradb-cluster
+        tail: 100
+  steps:
+    - name: provider-operator-installed
+      try:
+        - assert:
+            file: 00-assert.yaml
+
+    - name: create-cluster
+      try:
+        - apply:
+            file: 10-create-cluster.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: cluster-ready
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,perconaxtradbclusters.pxc.percona.com,instance -o wide
+
+    - name: record-catalog-default-image
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              IMAGE="$(kubectl get perconaxtradbclusters.pxc.percona.com/pxc-exporter-upgrade -n ${NAMESPACE} \
+                -o jsonpath="{.spec.pxc.sidecars[?(@.name=='mysqld-exporter')].image}")"
+              echo "catalog default mysqld_exporter image: ${IMAGE}"
+              test -n "${IMAGE}"
+              echo "${IMAGE}" > "/tmp/pxc-exporter-default-image-${NAMESPACE}"
+
+              # A fixed, real, older mysqld_exporter release - never the
+              # catalog default - stands in for whatever image an adopted
+              # cluster already runs.
+              echo "prom/mysqld-exporter:v0.17.2" > "/tmp/pxc-exporter-adopted-image-${NAMESPACE}"
+              if [ "$(cat /tmp/pxc-exporter-adopted-image-${NAMESPACE})" = "${IMAGE}" ]; then
+                echo "catalog default already matches the adopted-image fixture; pick another fixture version" >&2
+                exit 1
+              fi
+
+    - name: simulate-adopted-cluster
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              ADOPTED_IMAGE="$(cat /tmp/pxc-exporter-adopted-image-${NAMESPACE})"
+              # The provider owns this field via server-side apply; patching
+              # it only sticks if the provider itself decides to hold it
+              # there instead of silently resetting it to the catalog
+              # default on the next Sync. mysqld-exporter is the only
+              # configured sidecar, so it is index 0.
+              kubectl patch perconaxtradbclusters.pxc.percona.com/pxc-exporter-upgrade -n "${NAMESPACE}" --type=json \
+                -p "[{\"op\":\"replace\",\"path\":\"/spec/pxc/sidecars/0/image\",\"value\":\"${ADOPTED_IMAGE}\"}]"
+
+    - name: adopted-image-is-held-for-approval
+      try:
+        - script:
+            timeout: 90s
+            content: |
+              set -e
+              ADOPTED_IMAGE="$(cat /tmp/pxc-exporter-adopted-image-${NAMESPACE})"
+
+              for i in $(seq 1 30); do
+                TOKEN="$(kubectl get instance/pxc-exporter-upgrade -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance[0].approvalToken}')"
+                [ -n "$TOKEN" ] && break
+                sleep 2
+              done
+              echo "pending maintenance token: ${TOKEN}"
+              test -n "${TOKEN}"
+              # Make sure it's the exporter image bump, not some other
+              # action, that is pending (see gatedSidecarImage's token
+              # format: "<component>-image-<desiredImage>").
+              case "${TOKEN}" in
+                mysqld_exporter-image-*) ;;
+                *) echo "unexpected pending maintenance token: ${TOKEN}" >&2; exit 1 ;;
+              esac
+              echo "${TOKEN}" > "/tmp/pxc-exporter-token-${NAMESPACE}"
+
+              SEVERITY="$(kubectl get instance/pxc-exporter-upgrade -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance[0].severity}')"
+              echo "severity: ${SEVERITY}"
+              # A single PXC node has no failover target: the bump must be
+              # classified as an outage, not a brief blip.
+              test "${SEVERITY}" = "Downtime"
+
+              # Held: the CR must still carry the adopted image, not the
+              # catalog default. Poll for a few seconds to rule out the
+              # provider silently reverting it a moment later.
+              for i in $(seq 1 10); do
+                CURRENT_IMAGE="$(kubectl get perconaxtradbclusters.pxc.percona.com/pxc-exporter-upgrade -n ${NAMESPACE} \
+                  -o jsonpath="{.spec.pxc.sidecars[?(@.name=='mysqld-exporter')].image}")"
+                echo "mysqld_exporter image while held: ${CURRENT_IMAGE}"
+                test "${CURRENT_IMAGE}" = "${ADOPTED_IMAGE}"
+                sleep 2
+              done
+
+    - name: approve-the-bump
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              TOKEN="$(cat "/tmp/pxc-exporter-token-${NAMESPACE}")"
+              kubectl patch instance/pxc-exporter-upgrade -n "${NAMESPACE}" --type=merge \
+                -p "{\"spec\":{\"maintenance\":{\"approved\":\"${TOKEN}\"}}}"
+
+    - name: image-converges-to-catalog-default-once-approved
+      try:
+        - script:
+            timeout: 10m
+            content: |
+              set -e
+              DEFAULT_IMAGE="$(cat "/tmp/pxc-exporter-default-image-${NAMESPACE}")"
+              for i in $(seq 1 150); do
+                CURRENT_IMAGE="$(kubectl get perconaxtradbclusters.pxc.percona.com/pxc-exporter-upgrade -n ${NAMESPACE} \
+                  -o jsonpath="{.spec.pxc.sidecars[?(@.name=='mysqld-exporter')].image}" 2>/dev/null || true)"
+                [ "${CURRENT_IMAGE}" = "${DEFAULT_IMAGE}" ] && break
+                sleep 4
+              done
+              echo "mysqld_exporter image after approval: ${CURRENT_IMAGE}"
+              test "${CURRENT_IMAGE}" = "${DEFAULT_IMAGE}"
+        - script:
+            timeout: 60s
+            content: |
+              set -e
+              for i in $(seq 1 30); do
+                PENDING="$(kubectl get instance/pxc-exporter-upgrade -n ${NAMESPACE} -o jsonpath='{.status.pendingMaintenance}')"
+                [ -z "${PENDING}" ] && break
+                sleep 2
+              done
+              echo "pendingMaintenance after approval: ${PENDING:-<empty>}"
+              test -z "${PENDING}"
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,perconaxtradbclusters.pxc.percona.com,instance -o wide
+
+    - name: cluster-ready-after-converge
+      try:
+        - assert:
+            timeout: 15m
+            file: 20-assert.yaml
+
+    - name: cleanup
+      try:
+        - script:
+            timeout: 180s
+            content: |
+              kubectl delete instance/pxc-exporter-upgrade -n $NAMESPACE --ignore-not-found --wait=true --timeout=150s || true
+              rm -f "/tmp/pxc-exporter-token-${NAMESPACE}" "/tmp/pxc-exporter-default-image-${NAMESPACE}" \
+                "/tmp/pxc-exporter-adopted-image-${NAMESPACE}" || true
+
