@@ -196,6 +196,7 @@ A problem makes the `Instance` not `Ready`, with a reason that says what is wron
 | Reason | Cause |
 |---|---|
 | `PausedOutsideOpenEverest` | `spec.pause` is set on the `PerconaXtraDBCluster`, and neither a restore nor turning TLS on or off, for which the operator pauses the cluster itself, explains it. Nothing but unsetting it there starts the database again. |
+| `PausedAfterFailedRestore` | Same as above, except a `PerconaXtraDBClusterRestore` for this cluster is in its terminal `RestoreFailed` state: its prepare job (e.g. OOMKilled) paused the cluster and the operator never unpauses it on failure. Unsetting `spec.pause` there starts the database again. |
 | `AuthenticationFailed` | MySQL rejects the operator's credentials, for example because the users Secret does not match the data. |
 | `ConfigurationRejected` | The operator refuses the cluster's configuration. |
 | `TLSCertificatesNotReady` | The operator cannot get the cluster's certificates. |
@@ -265,7 +266,7 @@ The technology-specific knobs worth knowing about:
 
 | Parameter | Applies to | Purpose |
 |---|---|---|
-| `configuration` | `engine` | Raw `my.cnf` configuration passed to the operator |
+| `configuration` | `engine` | Raw `my.cnf` configuration passed to the operator. Rejected if it sets `innodb_buffer_pool_size` bigger than the engine's own memory limit (or request, absent a limit): the cluster itself can run like that, since InnoDB only grows into the buffer pool lazily, but a restore's prepare job allocates it upfront and gets OOMKilled by it. |
 | `tls` | instance-wide (`spec.parameters.tls`) | TLS mode and certificate source — see [TLS](#tls) |
 
 ### Monitoring

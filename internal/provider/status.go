@@ -56,6 +56,16 @@ const (
 	// reasonTLSCertificatesNotReady: the operator cannot get the cluster's
 	// certificates.
 	reasonTLSCertificatesNotReady = "TLSCertificatesNotReady"
+	// reasonPausedAfterFailedRestore: spec.pause is set on the
+	// PerconaXtraDBCluster, no restore is in progress to explain it, but a
+	// PerconaXtraDBClusterRestore for this cluster is in its terminal
+	// RestoreFailed state. A failed restore's prepare job (e.g. OOMKilled)
+	// leaves the cluster stopped exactly like one that is still running,
+	// and the operator never clears spec.pause on failure, so this is
+	// distinguished from reasonPausedOutsideOpenEverest to tell a user what
+	// actually paused the cluster and that the fix is the same: unset
+	// spec.pause.
+	reasonPausedAfterFailedRestore = "PausedAfterFailedRestore"
 )
 
 // Reasons explaining why clients cannot connect, or why that is unknown.
@@ -164,7 +174,15 @@ func StatusPXC(c *controller.Context) (controller.Status, error) {
 		return controller.Status{}, err
 	}
 
-	status := withDesiredReplicas(c, observe(pxc, sets, restore))
+	failedRestore := ""
+	if restore == nil && pxc.Spec.Pause {
+		failedRestore, err = latestFailedRestore(c)
+		if err != nil {
+			return controller.Status{}, err
+		}
+	}
+
+	status := withDesiredReplicas(c, observe(pxc, sets, restore, failedRestore))
 
 	// The connection details are reported as soon as clients can connect,
 	// not only once the cluster has converged: whoever is told the database
@@ -257,6 +275,34 @@ func runningRestore(c *controller.Context) (*restoreInProgress, error) {
 	return &restoreInProgress{message: fmt.Sprintf("PerconaXtraDBClusterRestore %s is running", slices.Min(names))}, nil
 }
 
+// latestFailedRestore returns the name of a PerconaXtraDBClusterRestore for
+// this cluster in the terminal RestoreFailed state, or "". Called only once
+// no restore is running and the cluster is paused, to tell a failed restore
+// (e.g. its prepare job got OOMKilled) apart from a pause set by hand: the
+// operator leaves spec.pause set when the restore it was for fails, instead
+// of clearing it, and RestoreFailed is excluded from the "running" restores
+// runningRestore reports, so without this check the cluster would read as
+// paused outside OpenEverest by someone who must now be found and asked to
+// unset it, rather than what it is: unset it yourself to resume.
+func latestFailedRestore(c *controller.Context) (string, error) {
+	opRestores := &pxcv1.PerconaXtraDBClusterRestoreList{}
+	if err := c.List(opRestores); err != nil {
+		return "", fmt.Errorf("list PerconaXtraDBClusterRestore resources for cluster %q: %w", c.Name(), err)
+	}
+	var names []string
+	for i := range opRestores.Items {
+		r := &opRestores.Items[i]
+		if r.Spec.PXCCluster != c.Name() || !r.DeletionTimestamp.IsZero() || r.Status.State != pxcv1.RestoreFailed {
+			continue
+		}
+		names = append(names, r.Name)
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	return slices.Min(names), nil
+}
+
 // clusterStatefulSets returns the StatefulSets the operator runs for the
 // cluster: the PXC nodes and the proxies. The operator labels their pods,
 // not them, so they are found by their controller.
@@ -274,19 +320,32 @@ func clusterStatefulSets(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster)
 
 // observe turns the PerconaXtraDBCluster object, the cluster's StatefulSets
 // and the restore in progress, if any, into the facts the provider reports.
-func observe(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore *restoreInProgress) controller.Status {
+// failedRestore is the name latestFailedRestore found, if pause is
+// pausedOutside only because it was not asked to look further.
+func observe(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore *restoreInProgress, failedRestore string) controller.Status {
 	pause := pausedBy(pxc, restore)
 
 	var status controller.Status
 	status.Available, status.AvailableReason, status.AvailableMessage = availability(pxc, sets, restore, pause)
 
-	if pause == pausedOutside {
+	switch {
+	case pause == pausedOutside && failedRestore != "":
+		// The operator stops the cluster for a restore and starts it again
+		// once the restore ends, but only on success: when the restore's
+		// prepare job fails instead (e.g. OOMKilled), spec.pause is left
+		// set, exactly as if someone had paused the cluster by hand.
+		status = status.WithTerminalProblem(reasonPausedAfterFailedRestore, fmt.Sprintf(
+			"The cluster is paused: Restore %q failed and the operator left spec.pause set on its PerconaXtraDBCluster object. Unset it to start the database again.",
+			failedRestore,
+		))
+	case pause == pausedOutside:
 		// The provider never sets spec.pause and does not own the field, so
 		// its Sync leaves it alone: only whoever set it can start the
 		// database again.
 		status = status.WithTerminalProblem(reasonPausedOutsideOpenEverest,
 			"The cluster is paused: spec.pause is set on its PerconaXtraDBCluster object, outside OpenEverest. Unset it to start the database again.")
 	}
+
 
 	// A restore stops the cluster, and the operator fails passes for as long
 	// as it cannot reach it. Those errors come with the restore; one that

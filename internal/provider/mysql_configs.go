@@ -16,6 +16,7 @@ package provider
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -245,3 +246,59 @@ func defaultConfigurationForEngine(replicas int32, resources *corev1.ResourceReq
 	}
 	return cfg
 }
+
+// bufferPoolSizePattern matches an innodb_buffer_pool_size assignment in a
+// my.cnf-style configuration, regardless of which section it is under:
+// MySQL itself does not require the option under [mysqld], only that the
+// program reading the file looks there, and this just extracts the value.
+var bufferPoolSizePattern = regexp.MustCompile(`(?i)innodb_buffer_pool_size\s*=\s*([0-9]+)\s*([KMGT]?)B?\b`)
+
+// bufferPoolSize returns the innodb_buffer_pool_size configured in cfg, and
+// whether the key was found at all. MySQL accepts the value as a plain byte
+// count or suffixed with K, M, G or T (optionally followed by B), each one
+// factor of 1024 bigger than the last: the suffixes are binary, not the
+// decimal ones resource.ParseQuantity would assume for the same letters.
+func bufferPoolSize(cfg string) (resource.Quantity, bool) {
+	m := bufferPoolSizePattern.FindStringSubmatch(cfg)
+	if m == nil {
+		return resource.Quantity{}, false
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		return resource.Quantity{}, false
+	}
+	const ki = 1024
+	switch strings.ToUpper(m[2]) {
+	case "K":
+		n *= ki
+	case "M":
+		n *= ki * ki
+	case "G":
+		n *= ki * ki * ki
+	case "T":
+		n *= ki * ki * ki * ki
+	}
+	return *resource.NewQuantity(n, resource.BinarySI), true
+}
+
+// validateBufferPoolSize reports whether cfg configures an
+// innodb_buffer_pool_size that does not fit resources' memory limit (or
+// request, absent a limit). A restore runs the operator's prepare job with
+// the cluster's own resources and this same configuration, and a buffer
+// pool close to or above the memory available OOMKills that job: unlike the
+// cluster's own pods, which fill the buffer pool lazily and so can run for
+// a long time without ever using all of it, the prepare job allocates it
+// upfront. size and mem are only valid (and the call returns true) once
+// innodb_buffer_pool_size is both present and too big.
+func validateBufferPoolSize(cfg string, resources *corev1.ResourceRequirements) (size, mem resource.Quantity, tooBig bool) {
+	size, ok := bufferPoolSize(cfg)
+	if !ok {
+		return resource.Quantity{}, resource.Quantity{}, false
+	}
+	mem = memoryLimitOrRequest(resources)
+	if mem.IsZero() || size.Cmp(mem) <= 0 {
+		return resource.Quantity{}, resource.Quantity{}, false
+	}
+	return size, mem, true
+}
+
