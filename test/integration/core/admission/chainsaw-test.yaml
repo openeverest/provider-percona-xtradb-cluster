@@ -132,8 +132,10 @@ spec:
 
     - name: admit-a-buffer-pool-the-cluster-runs
       try:
-        - apply:
-            file: 60-running-cluster.yaml
+        # Applied by a script, not tracked by chainsaw: its own cleanup would
+        # wait for finalizers nobody removes with the operator scaled to 0.
+        - script:
+            content: kubectl apply -n $NAMESPACE -f 60-running-cluster.yaml
         - script:
             timeout: 1m
             content: |
@@ -170,11 +172,12 @@ spec:
             timeout: 2m
             content: |
               kubectl -n $NAMESPACE delete instance/test-pxc-bufferpool --wait=false --ignore-not-found
+              kubectl -n $NAMESPACE delete pxc.pxc.percona.com/test-pxc-bufferpool --wait=false --ignore-not-found
               sleep 5
               # The PXC operator is scaled to 0, so nothing processes the cluster's finalizers.
               kubectl -n $NAMESPACE patch pxc.pxc.percona.com/test-pxc-bufferpool -p '{"metadata":{"finalizers":null}}' --type merge || true
-              kubectl -n $NAMESPACE delete pxc.pxc.percona.com/test-pxc-bufferpool --ignore-not-found --timeout=60s
-              kubectl -n $NAMESPACE wait --for=delete instance/test-pxc-bufferpool --timeout=60s || true
+              kubectl -n $NAMESPACE wait --for=delete pxc.pxc.percona.com/test-pxc-bufferpool --timeout=50s || true
+              kubectl -n $NAMESPACE wait --for=delete instance/test-pxc-bufferpool --timeout=50s
 
     - name: delete-cluster
       try:
