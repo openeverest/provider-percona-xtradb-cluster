@@ -153,7 +153,11 @@ leaderElection:
 operator:
   replicaCount: 1
   rbac:
-    create: true
+    # The chart renders the operator's RBAC itself (templates/operator-rbac.yaml,
+    # under rbac.create above), without the access to ValidatingWebhookConfigurations
+    # that would let the operator register a webhook that outlives an uninstall.
+    # Setting this to true renders the subchart's RBAC instead.
+    create: false
   serviceAccount:
     create: true
   watchAllNamespaces: true

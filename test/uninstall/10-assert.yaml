@@ -1,0 +1,18 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: provider-percona-xtradb-cluster-operator
+  namespace: provider-system
+status:
+  readyReplicas: 1
+---
+# The operator adopts its Service just before it registers the webhook
+# configuration: once it has, the registration has been attempted.
+apiVersion: v1
+kind: Service
+metadata:
+  name: percona-xtradb-cluster-operator
+  namespace: provider-system
+  ownerReferences:
+    - kind: Deployment
+      name: provider-percona-xtradb-cluster-operator

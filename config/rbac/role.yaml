@@ -44,6 +44,15 @@ rules:
   - create
   - patch
 - apiGroups:
+  - admissionregistration.k8s.io
+  resourceNames:
+  - percona-xtradbcluster-webhook
+  resources:
+  - validatingwebhookconfigurations
+  verbs:
+  - delete
+  - get
+- apiGroups:
   - apiextensions.k8s.io
   resourceNames:
   - providers.core.openeverest.io

@@ -1,0 +1,46 @@
+{{- /*
+The bundled operator's RBAC, which the chart renders instead of the operator
+subchart (operator.rbac.create is false): the subchart's cluster-wide rules,
+generated from it by `make operator-rbac`, less the access to
+ValidatingWebhookConfigurations.
+
+Without that access the operator skips registering its
+percona-xtradbcluster-webhook ValidatingWebhookConfiguration. Helm does not
+know that object, and its only owner reference names the operator's
+Deployment, which garbage collection ignores on a cluster-scoped object: it
+would outlive an uninstall, and its failurePolicy (Fail) would then block every
+PerconaXtraDBCluster write in the cluster. The webhook only validates clusters
+that set spec.enableCRValidationWebhook, which the provider never does.
+
+The names are the subchart's, so an upgrade from a release whose subchart
+rendered these objects updates them in place.
+*/}}
+{{- if and .Values.rbac.create (not .Values.operator.rbac.create) }}
+{{- /* The subchart's context: Helm renames an aliased dependency to its alias. */}}
+{{- $operator := include "pxc-operator.fullname" (dict "Values" .Values.operator "Release" .Release "Chart" (dict "Name" "operator")) }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $operator }}
+  labels:
+    {{- include "provider-percona-xtradb-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator
+rules:
+{{ .Files.Get "generated/operator-rbac-rules.yaml" | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $operator }}
+  labels:
+    {{- include "provider-percona-xtradb-cluster.labels" . | nindent 4 }}
+    app.kubernetes.io/component: operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $operator }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $operator }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
