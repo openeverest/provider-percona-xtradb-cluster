@@ -67,7 +67,12 @@ func crVersionContext(t *testing.T, maintenance *corev1alpha1.MaintenanceSpec, o
 func pxcWithCRVersion(crVersion string) *pxcv1.PerconaXtraDBCluster {
 	return &pxcv1.PerconaXtraDBCluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "my-pxc", Namespace: "db"},
-		Spec:       pxcv1.PerconaXtraDBClusterSpec{CRVersion: crVersion},
+		Spec: pxcv1.PerconaXtraDBClusterSpec{
+			CRVersion: crVersion,
+			// HA by default so tests that don't care about severity
+			// classification get MaintenanceRollingRestart.
+			PXC: &pxcv1.PXCSpec{PodSpec: &pxcv1.PodSpec{Size: 3}},
+		},
 	}
 }
 
@@ -172,5 +177,20 @@ func TestConvergedCRVersion(t *testing.T) {
 		require.NoError(t, err, "a discovery failure must not stop unrelated spec management")
 		assert.Equal(t, "1.19.0", got)
 		assert.Empty(t, c.GetPendingMaintenance())
+	})
+
+	t.Run("single-node cluster is classified as downtime, not a rolling restart", func(t *testing.T) {
+		single := pxcWithCRVersion("1.19.0")
+		single.Spec.PXC.Size = 1
+		c := crVersionContext(t, nil, single)
+
+		got, err := convergedCRVersion(c)
+
+		require.NoError(t, err)
+		assert.Equal(t, "1.19.0", got, "the bump must not happen without approval")
+		pending := c.GetPendingMaintenance()
+		require.Len(t, pending, 1)
+		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
+			"a single PXC node has no failover target: the bump IS an outage")
 	})
 }

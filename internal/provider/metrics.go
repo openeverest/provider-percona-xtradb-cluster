@@ -39,7 +39,7 @@ const (
 // applyMetricsExporter adds a mysqld_exporter sidecar to every engine pod
 // while a class bound to the Instance requires metrics. While that is
 // unresolved the sidecar stays as live, so the pods do not roll twice.
-func applyMetricsExporter(pxc, live *pxcv1.PerconaXtraDBCluster, required controller.Requirement, providerSpec *corev1alpha1.ProviderSpec) error {
+func applyMetricsExporter(c *controller.Context, pxc, live *pxcv1.PerconaXtraDBCluster, required controller.Requirement, providerSpec *corev1alpha1.ProviderSpec) error {
 	if !required.Else(hasMetricsExporter(live)) {
 		return nil
 	}
@@ -49,8 +49,27 @@ func applyMetricsExporter(pxc, live *pxcv1.PerconaXtraDBCluster, required contro
 		return fmt.Errorf("cannot resolve image for component type %q", common.ComponentTypeMySQLDExporter)
 	}
 
+	// image floats with the provider's own version catalog rather than an
+	// Instance field the owner controls, so a provider upgrade that bumps it
+	// must go through maintenance approval instead of rolling the pods on
+	// its own (see gatedSidecarImage). existingMetricsExporterImage(live) is
+	// "" for a cluster that doesn't exist yet or doesn't run the exporter
+	// yet, so a cluster newly adding it applies directly: there is nothing
+	// running to disrupt.
+	image = gatedSidecarImage(c, engineRestartSeverity(live), "mysqld_exporter", existingMetricsExporterImage(live), image)
+
 	pxc.Spec.PXC.Sidecars = append(pxc.Spec.PXC.Sidecars, mysqldExporterContainer(image, pxc.Spec.SecretsName))
 	return nil
+}
+
+// existingMetricsExporterImage returns the image of the mysqld_exporter
+// sidecar on the live cluster's PXC pods, "" when the cluster or the
+// sidecar doesn't exist yet.
+func existingMetricsExporterImage(live *pxcv1.PerconaXtraDBCluster) string {
+	if live == nil || live.Spec.PXC == nil {
+		return ""
+	}
+	return existingContainerImage(live.Spec.PXC.Sidecars, mysqldExporterContainerName)
 }
 
 func mysqldExporterContainer(image, usersSecretName string) corev1.Container {
