@@ -21,13 +21,10 @@ spec:
   proxysql:
     enabled: true
     size: 1
-    # No resources were requested: the provider defaults them, to ProxySQL's
-    # own values, so ProxySQL is never left unbounded.
+    # The Instance's limits, as given; Kubernetes sets requests equal to
+    # them on the pods.
     resources:
       limits:
-        cpu: 600m
-        memory: 1Gi
-      requests:
         cpu: 600m
         memory: 1Gi
     # No storage was requested: the provider defaults to a 2Gi

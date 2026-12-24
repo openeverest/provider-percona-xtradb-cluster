@@ -444,6 +444,9 @@ spec:
                   path: spec.components.proxy.resources.limits.cpu
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: spec.components.proxy.type != 'proxysql' || spec.components.proxy.resources.limits.cpu >= 0.6
+                        message: ProxySQL needs at least 0.6 CPU
                     min: 0.2
                 memory:
                   fieldParams:
@@ -454,6 +457,9 @@ spec:
                   path: spec.components.proxy.resources.limits.memory
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: spec.components.proxy.type != 'proxysql' || spec.components.proxy.resources.limits.memory >= 1024
+                        message: ProxySQL needs at least 1024 Mi of memory
                     min: 100
               groupType: line
               uiType: group

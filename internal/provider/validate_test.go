@@ -53,6 +53,21 @@ func proxyType(t string) func(*corev1alpha1.Instance) {
 	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) { c.Type = t })
 }
 
+// proxySQL makes the proxy ProxySQL with the given CPU and memory limits; an
+// empty one is left out.
+func proxySQL(cpu, memory string) func(*corev1alpha1.Instance) {
+	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+		c.Type = common.ProxyTypeProxySQL
+		c.Resources = &corev1.ResourceRequirements{Limits: corev1.ResourceList{}}
+		if cpu != "" {
+			c.Resources.Limits[corev1.ResourceCPU] = resource.MustParse(cpu)
+		}
+		if memory != "" {
+			c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse(memory)
+		}
+	})
+}
+
 // proxyStorage sets the proxy component's storage.
 func proxyStorage(size string) func(*corev1alpha1.Instance) {
 	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
@@ -116,7 +131,47 @@ func TestValidate(t *testing.T) {
 		want   []string
 	}{
 		{name: "valid cluster"},
-		{name: "ProxySQL", mutate: proxyType(common.ProxyTypeProxySQL)},
+		{name: "ProxySQL with enough resources", mutate: proxySQL("600m", "1Gi")},
+		{name: "ProxySQL with more than enough resources", mutate: proxySQL("2", "4Gi")},
+		{
+			name:   "ProxySQL without resources",
+			mutate: proxyType(common.ProxyTypeProxySQL),
+			want:   []string{"spec.components[proxy].resources"},
+		},
+		{
+			name:   "ProxySQL with empty resources",
+			mutate: proxySQL("", ""),
+			want: []string{"spec.components[proxy].resources.limits[cpu]", "spec.components[proxy].resources.limits[memory]"},
+		},
+		{
+			name:   "ProxySQL below the CPU minimum",
+			mutate: proxySQL("500m", "1Gi"),
+			want:   []string{"spec.components[proxy].resources.limits[cpu]"},
+		},
+		{
+			name:   "ProxySQL below the memory minimum",
+			mutate: proxySQL("600m", "1000Mi"),
+			want:   []string{"spec.components[proxy].resources.limits[memory]"},
+		},
+		{
+			name: "ProxySQL with only requests",
+			mutate: func(in *corev1alpha1.Instance) {
+				proxySQL("", "")(in)
+				component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+					c.Resources.Requests = corev1.ResourceList{
+						corev1.ResourceCPU:    resource.MustParse("1"),
+						corev1.ResourceMemory: resource.MustParse("2Gi"),
+					}
+				})(in)
+			},
+			want: []string{"spec.components[proxy].resources.limits[cpu]", "spec.components[proxy].resources.limits[memory]"},
+		},
+		{
+			name: "HAProxy has no resources minimum",
+			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+				c.Resources = &corev1.ResourceRequirements{}
+			}),
+		},
 		{
 			name:   "proxy type outside the topology's choice",
 			mutate: proxyType("router"),
@@ -209,7 +264,7 @@ func TestValidate(t *testing.T) {
 		{
 			name: "storage on a ProxySQL proxy is allowed",
 			mutate: func(in *corev1alpha1.Instance) {
-				proxyType(common.ProxyTypeProxySQL)(in)
+				proxySQL("600m", "1Gi")(in)
 				proxyStorage("5Gi")(in)
 			},
 		},

@@ -58,8 +58,7 @@ func TestGAValues(t *testing.T) {
 	assert.Equal(t, int32(3), defaultProxyReplicas)
 	assert.Equal(t, resources("1", "3Gi"), defaultEngineResources())
 	assert.Equal(t, common.ProxyTypeHAProxy, defaultProxyType)
-	assert.Equal(t, resources("200m", "200Mi"), defaultProxyResources(common.ProxyTypeHAProxy))
-	assert.Equal(t, resources("600m", "1Gi"), defaultProxyResources(common.ProxyTypeProxySQL))
+	assert.Equal(t, resources("200m", "200Mi"), defaultProxyResources(), "the same whatever the proxy type")
 	assert.Equal(t, "2Gi", defaultProxySQLStorageSize)
 }
 
@@ -147,31 +146,22 @@ func TestProxyResources(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		proxyType string
-		set       *corev1.ResourceRequirements
-		want      corev1.ResourceRequirements
+		name string
+		set  *corev1.ResourceRequirements
+		want corev1.ResourceRequirements
 	}{
 		{
-			name:      "unset falls back to the HAProxy default",
-			proxyType: common.ProxyTypeHAProxy,
-			want:      resources("200m", "200Mi"),
-		},
-		{
-			name:      "unset falls back to the ProxySQL default",
-			proxyType: common.ProxyTypeProxySQL,
-			want:      resources("600m", "1Gi"),
+			name: "unset falls back to the default",
+			want: resources("200m", "200Mi"),
 		},
 		{
 			// resources is defaultable: {} means no requests or limits.
-			name:      "empty resources means no requests or limits",
-			proxyType: common.ProxyTypeHAProxy,
-			set:       &corev1.ResourceRequirements{},
-			want:      corev1.ResourceRequirements{},
+			name: "empty resources means no requests or limits",
+			set:  &corev1.ResourceRequirements{},
+			want: corev1.ResourceRequirements{},
 		},
 		{
-			name:      "Instance resources are used verbatim",
-			proxyType: common.ProxyTypeProxySQL,
+			name: "Instance resources are used verbatim",
 			set: &corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
 				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
@@ -186,7 +176,7 @@ func TestProxyResources(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := proxyResources(corev1alpha1.ComponentSpec{Resources: tt.set}, tt.proxyType)
+			got := proxyResources(corev1alpha1.ComponentSpec{Resources: tt.set})
 			assert.Equal(t, tt.want, got)
 		})
 	}
