@@ -16,6 +16,7 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
@@ -552,6 +553,26 @@ func TestStatus(t *testing.T) {
 			problems: []controller.Problem{{
 				Reason:   reasonPausedOutsideOpenEverest,
 				Message:  "Unset it to start the database again",
+				Terminal: true,
+			}},
+		},
+		{
+			// A restore's prepare job failed (e.g. OOMKilled) after already
+			// pausing the cluster: the operator never clears spec.pause on
+			// failure, and RestoreFailed is not a running restore, so
+			// nothing else would explain the pause.
+			name: "paused by a restore whose prepare job failed",
+			cluster: readyCluster(paused),
+			others: []client.Object{
+				operatorRestoreInState(statusTestName, statusTestName, pxcv1.RestoreFailed),
+			},
+			message:          "The cluster is paused on its PerconaXtraDBCluster object",
+			available:        controller.Unavailable,
+			availableReason:  reasonPaused,
+			availableMessage: "The cluster is paused",
+			problems: []controller.Problem{{
+				Reason:   reasonPausedAfterFailedRestore,
+				Message:  fmt.Sprintf("Restore %q failed", statusTestName),
 				Terminal: true,
 			}},
 		},

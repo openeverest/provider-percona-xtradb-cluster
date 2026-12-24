@@ -15,11 +15,13 @@
 package provider
 
 import (
+	"strconv"
 	"testing"
 
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -55,6 +57,17 @@ func proxyType(t string) func(*corev1alpha1.Instance) {
 func proxyStorage(size string) func(*corev1alpha1.Instance) {
 	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
 		c.Storage = &corev1alpha1.Storage{Size: resource.MustParse(size)}
+	})
+}
+
+// engineConfigAndMemory sets the engine component's raw configuration and
+// memory limit.
+func engineConfigAndMemory(configuration, memory string) func(*corev1alpha1.Instance) {
+	return component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+		c.Parameters = &runtime.RawExtension{Raw: []byte(`{"configuration":` + strconv.Quote(configuration) + `}`)}
+		c.Resources = &corev1.ResourceRequirements{
+			Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(memory)},
+		}
 	})
 }
 
@@ -149,6 +162,37 @@ func TestValidate(t *testing.T) {
 			name:   "zero proxy replicas",
 			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) { c.Replicas = new(int32(0)) }),
 			want:   []string{"spec.components[proxy].replicas"},
+		},
+		{
+			// A v1 Instance adopted unchanged: a preset meant for a 2Gi pod
+			// kept on a 1Gi memory limit. The cluster itself keeps running
+			// (see validateBufferPoolSize), but a later restore's prepare
+			// job would be OOMKilled by it.
+			name:   "buffer pool bigger than the memory limit",
+			mutate: engineConfigAndMemory("[mysqld]\ninnodb_buffer_pool_size = 1398838681\n", "1Gi"),
+			want:   []string{"spec.components[engine].parameters.configuration"},
+		},
+		{
+			name:   "buffer pool fits the memory limit",
+			mutate: engineConfigAndMemory("[mysqld]\ninnodb_buffer_pool_size = 1398838681\n", "2Gi"),
+		},
+		{
+			name:   "buffer pool suffixed with a unit fits",
+			mutate: engineConfigAndMemory("[mysqld]\ninnodb_buffer_pool_size = 128M\n", "256Mi"),
+		},
+		{
+			name:   "buffer pool suffixed with a unit does not fit",
+			mutate: engineConfigAndMemory("[mysqld]\ninnodb_buffer_pool_size = 2G\n", "1Gi"),
+			want:   []string{"spec.components[engine].parameters.configuration"},
+		},
+		{
+			// No memory limit (or request) to compare against: nothing to
+			// reject.
+			name: "buffer pool with no memory limit set",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"configuration":"[mysqld]\ninnodb_buffer_pool_size = 1398838681\n"}`)}
+				c.Resources = nil
+			}),
 		},
 		{
 			name:   "storage on an HAProxy proxy is allowed but ignored by Sync",

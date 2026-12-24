@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -55,3 +56,88 @@ func TestWithSingleNodeSuspectTimeout(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(out, "evs.suspect_timeout="))
 	}
 }
+
+func TestBufferPoolSize(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cfg  string
+		want string
+		ok   bool
+	}{
+		{name: "plain bytes", cfg: "[mysqld]\ninnodb_buffer_pool_size = 1398838681\n", want: "1398838681", ok: true},
+		{name: "K suffix", cfg: "innodb_buffer_pool_size = 512K", want: "512Ki", ok: true},
+		{name: "M suffix", cfg: "innodb_buffer_pool_size = 128M", want: "128Mi", ok: true},
+		{name: "G suffix", cfg: "innodb_buffer_pool_size = 2G", want: "2Gi", ok: true},
+		{name: "lowercase suffix", cfg: "innodb_buffer_pool_size = 128m", want: "128Mi", ok: true},
+		{name: "B appended to the suffix", cfg: "innodb_buffer_pool_size = 128MB", want: "128Mi", ok: true},
+		{name: "absent", cfg: "[mysqld]\nmax_connections = 100\n", ok: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := bufferPoolSize(tt.cfg)
+			require.Equal(t, tt.ok, ok)
+			if ok {
+				want := resource.MustParse(tt.want)
+				assert.Equal(t, want.Value(), got.Value())
+			}
+		})
+	}
+}
+
+func TestValidateBufferPoolSize(t *testing.T) {
+	t.Parallel()
+
+	mem := func(q string) *corev1.ResourceRequirements {
+		return &corev1.ResourceRequirements{
+			Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(q)},
+		}
+	}
+
+	t.Run("bigger than the memory limit", func(t *testing.T) {
+		t.Parallel()
+		size, limit, tooBig := validateBufferPoolSize("innodb_buffer_pool_size = 1398838681", mem("1Gi"))
+		require.True(t, tooBig)
+		assert.Equal(t, int64(1398838681), size.Value())
+		oneGi := resource.MustParse("1Gi")
+		assert.Equal(t, oneGi.Value(), limit.Value())
+	})
+
+	t.Run("fits the memory limit", func(t *testing.T) {
+		t.Parallel()
+		_, _, tooBig := validateBufferPoolSize("innodb_buffer_pool_size = 1398838681", mem("2Gi"))
+		assert.False(t, tooBig)
+	})
+
+	t.Run("no innodb_buffer_pool_size configured", func(t *testing.T) {
+		t.Parallel()
+		_, _, tooBig := validateBufferPoolSize("[mysqld]\nmax_connections = 100", mem("1Mi"))
+		assert.False(t, tooBig)
+	})
+
+	t.Run("no memory limit or request set", func(t *testing.T) {
+		t.Parallel()
+		_, _, tooBig := validateBufferPoolSize("innodb_buffer_pool_size = 1398838681", nil)
+		assert.False(t, tooBig)
+	})
+
+	t.Run("every shipped preset fits its own dimension", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			cfg string
+			mem string
+		}{
+			{pxcConfigSizeTiny, "1Gi"},
+			{pxcConfigSizeSmall, "2Gi"},
+			{pxcConfigSizeMedium, "8Gi"},
+			{pxcConfigSizeLarge, "32Gi"},
+		} {
+			_, _, tooBig := validateBufferPoolSize(tt.cfg, mem(tt.mem))
+			assert.False(t, tooBig, "cfg should fit %s", tt.mem)
+		}
+	})
+}
+
+

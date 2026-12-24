@@ -37,8 +37,11 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 	enginePath := componentsPath.Key(common.ComponentEngine)
 	if engine, ok := instance.Spec.Components[common.ComponentEngine]; !ok {
 		errs = append(errs, field.Required(enginePath, ""))
-	} else if engine.Replicas != nil && *engine.Replicas < 1 {
-		errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
+	} else {
+		if engine.Replicas != nil && *engine.Replicas < 1 {
+			errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
+		}
+		errs = append(errs, validateEngineConfiguration(engine, enginePath)...)
 	}
 
 	proxyPath := componentsPath.Key(common.ComponentProxy)
@@ -139,3 +142,40 @@ func validatePITR(backup *corev1alpha1.InstanceBackupSpec) field.ErrorList {
 
 	return errs
 }
+
+// validateEngineConfiguration reports an explicit engine configuration whose
+// innodb_buffer_pool_size does not fit the engine's own memory limit (or
+// request, absent a limit). The provider's own default configuration always
+// fits (see defaultConfigurationForEngine), so this only ever fires for a
+// configuration the Instance carries explicitly — including one adopted
+// unchanged from an Everest v1 Instance, which picked its preset from a
+// different rule and can pair a 1.3Gi buffer pool with a 1Gi memory limit.
+// Nothing stops that cluster from running: InnoDB only grows into the
+// buffer pool lazily. It is a later restore, whose prepare job allocates the
+// buffer pool upfront under the same memory limit, that gets OOMKilled by
+// it.
+func validateEngineConfiguration(engine corev1alpha1.ComponentSpec, path *field.Path) field.ErrorList {
+	cfg, err := engineConfigurationFromComponent(engine)
+	if err != nil {
+		return field.ErrorList{field.Invalid(
+			path.Child("parameters", "configuration"), field.OmitValueType{}, err.Error(),
+		)}
+	}
+	if cfg == "" {
+		return nil
+	}
+
+	size, mem, tooBig := validateBufferPoolSize(cfg, engine.Resources)
+	if !tooBig {
+		return nil
+	}
+	return field.ErrorList{field.Invalid(
+		path.Child("parameters", "configuration"), field.OmitValueType{}, fmt.Sprintf(
+			"innodb_buffer_pool_size (%s) does not fit the memory limit (%s); "+
+				"a restore's prepare job allocates the buffer pool upfront and would be OOMKilled by this. "+
+				"Lower innodb_buffer_pool_size or raise the memory limit",
+			size.String(), mem.String(),
+		),
+	)}
+}
+
