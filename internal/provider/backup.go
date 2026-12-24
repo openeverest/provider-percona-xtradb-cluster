@@ -313,6 +313,9 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 		out.State = backupv1alpha1.RestoreStateSucceeded
 		out.CompletedAt = opRestore.Status.CompletedAt
 		out.Message = "Restore completed"
+		if err := resyncProxySQLAfterRestore(c, opRestore); err != nil {
+			return controller.RestoreExecutionStatus{}, fmt.Errorf("resync ProxySQL after restore %q: %w", opRestore.Name, err)
+		}
 	case pxcv1.RestoreStarting, pxcv1.RestoreStopCluster, pxcv1.RestoreRestore, pxcv1.RestoreStartCluster, pxcv1.RestorePITR, pxcv1.RestorePrepareCluster:
 		out.State = backupv1alpha1.RestoreStateRunning
 		out.Message = "Restore is running"
