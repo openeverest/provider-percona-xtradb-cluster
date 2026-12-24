@@ -1,7 +1,6 @@
-# The GA values (spec 015, §4.13): what a v1 user got from the wizard's
-# pre-selected "small" size, as limits only. They must match
-# internal/provider/defaults.go and the defaults: block and uiSchema
-# defaultValues in definition/topologies/cluster/topology.yaml.
+# The shape defaults (spec 015): 3 PXC nodes, 3 HAProxy pods, and v1's
+# default placement. No capacity is defaulted: with no resources the pods
+# get no requests or limits.
 apiVersion: pxc.percona.com/v1
 kind: PerconaXtraDBCluster
 metadata:
@@ -9,13 +8,11 @@ metadata:
 spec:
   pxc:
     size: 3
-    resources:
-      limits:
-        cpu: "1"
-        memory: 3Gi
-      (requests == null): true
-    # The default resources size the "small" my.cnf, as in v1.
-    (contains(configuration, 'innodb_buffer_pool_size = 1398838681')): true
+    (resources.limits == null): true
+    (resources.requests == null): true
+    # No memory limit to size it from: the "tiny" my.cnf, as before the
+    # provider stopped defaulting resources.
+    (contains(configuration, 'innodb_buffer_pool_size = 128M')): true
     volumeSpec:
       persistentVolumeClaim:
         resources:
@@ -34,11 +31,8 @@ spec:
   haproxy:
     enabled: true
     size: 3
-    resources:
-      limits:
-        cpu: 200m
-        memory: 200Mi
-      (requests == null): true
+    (resources.limits == null): true
+    (resources.requests == null): true
     # v1's default policy: prefer separate nodes, so a single-node
     # cluster still schedules every pod.
     affinity:

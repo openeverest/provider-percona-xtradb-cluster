@@ -33,7 +33,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -106,9 +105,7 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 				VolumeSpec: &pxcv1.VolumeSpec{
 					PersistentVolumeClaim: &corev1.PersistentVolumeClaimSpec{
 						Resources: corev1.VolumeResourceRequirements{
-							Requests: corev1.ResourceList{
-								corev1.ResourceStorage: resource.MustParse(defaultEngineStorageSize),
-							},
+							Requests: corev1.ResourceList{},
 						},
 					},
 				},
@@ -129,11 +126,10 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 }
 
 // applyEngineSizing sets the resources and storage of the PXC nodes from the
-// engine component, on top of the defaults defaultSpec put in pod.
-//
-// resources is defaultable: unset gets defaultEngineResources, and {} means
-// no requests or limits. storage is defaulted per leaf: storage: {}, or a
-// storage that sets only a storage class, keeps the default size.
+// engine component, on top of what defaultSpec put in pod. Unset resources
+// mean no requests or limits. The size is left unset when the engine sets
+// none, which Validate allows only for a legacy Instance; see
+// legacyEngineStorage.
 func applyEngineSizing(pod *pxcv1.PodSpec, engine corev1alpha1.ComponentSpec) {
 	pod.Resources = engineResources(engine)
 	if engine.Storage == nil {
@@ -472,6 +468,13 @@ func SyncPXC(c *controller.Context) error {
 		live = nil
 	case err != nil:
 		return fmt.Errorf("get current PerconaXtraDBCluster: %w", err)
+	}
+	if !hasEngineStorageSize(engine) {
+		size, err := legacyEngineStorage(c, live)
+		if err != nil {
+			return err
+		}
+		pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage] = size
 	}
 	backOffRejectedResize(live, pxc)
 

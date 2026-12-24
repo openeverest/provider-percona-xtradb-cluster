@@ -29,6 +29,7 @@ import (
 
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller/validationtest"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
@@ -166,11 +167,7 @@ func TestValidate(t *testing.T) {
 		{name: "ProxySQL with 1G of memory", mutate: proxySQL("", "1G")},
 		{name: "ProxySQL with more than enough resources", mutate: proxySQL("2", "4Gi")},
 		{name: "ProxySQL with no CPU floor", mutate: proxySQL("100m", "1Gi")},
-		{
-			name:   "ProxySQL without resources gets HAProxy's default, too small",
-			mutate: proxyType(common.ProxyTypeProxySQL),
-			want:   []string{"spec.components[proxy].resources"},
-		},
+		{name: "ProxySQL without resources runs unbounded", mutate: proxyType(common.ProxyTypeProxySQL)},
 		{name: "ProxySQL with empty resources runs unbounded", mutate: proxySQL("", "")},
 		{
 			name:   "ProxySQL below the memory minimum",
@@ -240,10 +237,26 @@ func TestValidate(t *testing.T) {
 			},
 		},
 		{
-			name: "engine with nothing set",
+			name: "engine with nothing set needs a storage size",
 			mutate: func(in *corev1alpha1.Instance) {
 				in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{}
 			},
+			want: []string{"spec.components[engine].storage.size"},
+		},
+		{
+			name: "engine with only a storage size",
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{
+					Storage: &corev1alpha1.Storage{Size: resource.MustParse("25Gi")},
+				}
+			},
+		},
+		{
+			name: "engine storage with only a class needs a size",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Storage = &corev1alpha1.Storage{StorageClass: new("gp3")}
+			}),
+			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name:   "missing proxy",
@@ -459,4 +472,47 @@ func TestValidateReferencesAllowsModeChange(t *testing.T) {
 	errs, err := (&PXCProvider{}).ValidateReferences(c)
 	require.NoError(t, err)
 	assert.Empty(t, errs)
+}
+
+// TestValidateLegacyInstanceWithoutSize covers an Instance stored before the
+// engine storage size was required: reconciling and editing it must not
+// stop, while a new Instance without a size, or an update that removes it,
+// is rejected.
+func TestValidateLegacyInstanceWithoutSize(t *testing.T) {
+	t.Parallel()
+	p := NewPXCProviderInterface()
+	sizePath := "spec.components[engine].storage.size"
+
+	load := func(size bool, resourceVersion string) *corev1alpha1.Instance {
+		in := validationtest.Load(t, clusterFixture)
+		if !size {
+			in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{}
+		}
+		in.ResourceVersion = resourceVersion
+		return in
+	}
+
+	tests := []struct {
+		name    string
+		in, old *corev1alpha1.Instance
+		wantErr bool
+	}{
+		{name: "create without a size", in: load(false, ""), wantErr: true},
+		{name: "reconcile a stored Instance without a size", in: load(false, "42")},
+		{name: "update an Instance that already lacked a size", in: load(false, "42"), old: load(false, "42")},
+		{name: "update that removes the size", in: load(false, "42"), old: load(true, "42"), wantErr: true},
+		{name: "update that adds the size", in: load(true, "42"), old: load(false, "42")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			res := p.Validate(controller.ValidationInput{Instance: tt.in, Old: tt.old})
+			if !tt.wantErr {
+				assert.Empty(t, res.Errors)
+				return
+			}
+			require.Len(t, res.Errors, 1)
+			assert.Equal(t, sizePath, res.Errors[0].Field)
+		})
+	}
 }

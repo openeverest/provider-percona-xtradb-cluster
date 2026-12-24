@@ -137,37 +137,43 @@ spec:
   providerRef:
     name: percona-xtradb-cluster
   components:
-    engine: {}
+    engine:
+      storage:
+        size: 25Gi
     proxy: {}
 ```
 
 Component names are defined by this provider — see [definition/provider.yaml](definition/provider.yaml).
-Both components are required; everything in them is optional. `spec.version` and
-`spec.topology` are optional too. More examples live in [examples/](examples/).
+Both components are required, and so is `engine.storage.size`; everything else in them is
+optional. `spec.version` and `spec.topology` are optional too. More examples live in
+[examples/](examples/).
 
-### Defaults
+### Defaults and presets
 
-What a field left unset gets. These follow what a v1 user got from the wizard's
-pre-selected "small" size, and stay the same from the first release built for
-OpenEverest v2.0.0 on.
+The provider never picks capacity for you: CPU, memory and the engine's storage size come from
+the `Instance`. Left unset, `resources` means no requests or limits. It defaults only the
+shape of the cluster:
 
 | Field | Default |
 |---|---|
 | `engine.replicas` | 3 |
-| `engine.resources` | limits of 1 CPU and 3Gi memory (Kubernetes sets the requests to match) |
-| `engine.storage.size` | 25Gi |
 | `proxy.type` | `haproxy` (or `proxysql`) |
 | `proxy.replicas` | 3 |
-| `proxy.resources` | limits of 200m CPU and 200Mi memory, sized for HAProxy |
-| `proxy.storage.size` | 2Gi, used by ProxySQL only |
+| `proxy.storage.size` | 2Gi, ProxySQL's volume; HAProxy has none |
 | `engine.schedulingPolicy`, `proxy.schedulingPolicy` | prefer putting the component's pods on different nodes (`kubernetes.io/hostname`); a single-node cluster still runs them all |
+
+The chart ships a default `ClusterInstancePreset`, `pxc-cluster`, labelled
+`openeverest.io/default-preset: "true"`, with v1's "small" size: 3 nodes with limits of 1 CPU
+and 3Gi memory and 25Gi of storage, behind 3 HAProxy pods with limits of 200m CPU and 200Mi
+memory. The UI pre-fills the same values. Change or add presets under `presets` in the chart
+values.
 
 Rules for setting them:
 
-- `resources` and `schedulingPolicy` replace the default as a whole. `{}` means none: no requests or limits, no affinity or spread constraints.
-- Non-empty `engine.resources` must set `limits.memory`, so the PXC nodes never run without a memory limit by accident. No request may exceed its limit.
-- `storage` is defaulted per field: `storage: {}`, or a `storage` that sets only `storageClass`, gets the default size.
-- A `proxysql` proxy needs at least 1G of memory: its memory limit, or its memory request when it sets no limit. The default proxy resources are sized for HAProxy, so a ProxySQL proxy sets its own `resources` (`{}` is allowed).
+- `resources: {}` is the same as leaving `resources` unset. `schedulingPolicy: {}` means no affinity or spread constraints, where unset gets the placement above.
+- Set `engine.resources` must include `limits.memory`, so the PXC nodes never run without a memory limit by accident. No request may exceed its limit.
+- Without a memory limit the PXC nodes get a minimal `my.cnf` (a 128M buffer pool); with one, it is sized from the limit.
+- A `proxysql` proxy whose memory is bounded needs at least 1G: its memory limit, or its memory request when it sets no limit. HAProxy's sizing, such as the preset's 200Mi, is too small for it. Without either, ProxySQL may use what it needs.
 - `engine.storage.size` can't be below the size the volumes are provisioned with.
 
 Watch it come up and read the connection details:
@@ -207,6 +213,7 @@ A problem makes the `Instance` not `Ready`, with a reason that says what is wron
 | `ConfigurationRejected` | The operator refuses the cluster's configuration. |
 | `TLSCertificatesNotReady` | The operator cannot get the cluster's certificates. |
 | `ResizeFailed`, `QuotaExceeded` | The volumes of the PXC nodes could not be grown. |
+| `StorageSizeRequired` | The `Instance` was created before `engine.storage.size` was required and sets none. Its volumes keep the size they have and are never resized; the message names the size to set to clear it. |
 | `StorageResizeRejected` | The operator rejected the requested volume size, for example because the StorageClass can't expand volumes, and the provider keeps the current size instead of asking again. The message names the size to set to clear it. |
 | `CrashLoopBackOff`, `ImagePullBackOff`, `Unschedulable` | A pod the operator waits for during a rolling update cannot start. |
 | `EngineError` | Any other error the operator reports; the message quotes it. |

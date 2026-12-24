@@ -1,0 +1,21 @@
+# HAProxy's sizing, as the default preset carries, is too small for
+# ProxySQL: with its memory bounded, ProxySQL needs at least 1G.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-proxysql-small
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  topology:
+    type: cluster
+  components:
+    engine:
+      storage:
+        size: 25Gi
+    proxy:
+      type: proxysql
+      resources:
+        limits:
+          cpu: 200m
+          memory: 200Mi

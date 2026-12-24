@@ -1,5 +1,5 @@
-# The smallest Instance the provider accepts: both components present, nothing
-# set on them, and no topology.
+# The smallest Instance the provider accepts: both components present, only
+# the engine's storage size set (there is no default), and no topology.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:
@@ -8,5 +8,7 @@ spec:
   providerRef:
     name: percona-xtradb-cluster
   components:
-    engine: {}
+    engine:
+      storage:
+        size: 25Gi
     proxy: {}

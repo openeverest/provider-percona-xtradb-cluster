@@ -100,10 +100,54 @@ affinity: {}
 provider:
   # -- The name to register for the Provider custom resource
   name: percona-xtradb-cluster
+  # -- Short identifier for the provider, used in resource names. It prefixes
+  # the preset names (e.g. 'pxc-cluster').
+  shortName: pxc
+
+# -- Cluster instance presets: named sizes that clients (the UI wizard and
+# everestctl) copy into a new Instance, writing every value explicitly. The
+# provider itself defaults no capacity: an Instance sets its own resources and
+# storage size, here taken from a preset.
+# Each preset has 'name', 'enabled' and 'spec' (a full
+# ClusterInstancePresetSpec); the shortName prefixes its name. 'default: true'
+# labels it openeverest.io/default-preset: "true", the preset clients pick
+# for this provider and topology unless told otherwise; mark at most one per
+# topology.
+presets:
+  - name: cluster
+    enabled: true
+    default: true
+    # v1's "small" size for MySQL 8.4, as limits only (Kubernetes sets the
+    # requests to match). The uiSchema pre-fills in
+    # definition/topologies/cluster/topology.yaml carry the same values;
+    # TestDefaultSourcesAgree checks it.
+    spec:
+      providerRef:
+        name: percona-xtradb-cluster
+      # No version: the provider's default version bundle applies.
+      topology:
+        type: cluster
+      components:
+        engine:
+          replicas: 3
+          resources:
+            limits:
+              cpu: "1"
+              memory: 3Gi
+          storage:
+            size: 25Gi
+            # storageClass: ""  # Set one to use it instead of the cluster default.
+        proxy:
+          type: haproxy
+          replicas: 3
+          resources:
+            limits:
+              cpu: 200m
+              memory: 200Mi
 
 openeverest:
   # -- Annotations to add to the objects of this chart that OpenEverest
-  # interprets: the Provider and its BackupClass. Keys under openeverest.io/
+  # interprets: the Provider, its BackupClass and the presets. Keys under openeverest.io/
   # belong to the chart and to OpenEverest, and are refused.
   annotations: {}
     # For example, to have Argo CD apply these objects before the provider's

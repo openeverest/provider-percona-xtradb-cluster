@@ -182,7 +182,12 @@ func StatusPXC(c *controller.Context) (controller.Status, error) {
 		}
 	}
 
-	status := withDesiredReplicas(c, storageResizeProblem(pxc, observe(pxc, sets, restore, failedRestore)))
+	status := observe(pxc, sets, restore, failedRestore)
+	status = storageResizeProblem(pxc, status)
+	if engine, ok := c.Instance().Spec.Components[common.ComponentEngine]; ok {
+		status = storageSizeRequiredProblem(pxc, engine, status)
+	}
+	status = withDesiredReplicas(c, status)
 
 	// The connection details are reported as soon as clients can connect,
 	// not only once the cluster has converged: whoever is told the database

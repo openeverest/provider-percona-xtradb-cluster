@@ -1,4 +1,5 @@
-# resources: {} means no limits, which ProxySQL may run with.
+# Without resources, or with resources: {}, ProxySQL has no limits and may
+# use what it needs.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:
@@ -9,7 +10,8 @@ spec:
   topology:
     type: cluster
   components:
-    engine: {}
+    engine:
+      storage:
+        size: 25Gi
     proxy:
       type: proxysql
-      resources: {}
