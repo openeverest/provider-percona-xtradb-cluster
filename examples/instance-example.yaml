@@ -20,7 +20,7 @@ spec:
         storageClass: local-path
     # Proxy/router (required)
     proxy:
-      replicas: 2
+      replicas: 3
       type: haproxy
   deletionPolicy: Cascade
 

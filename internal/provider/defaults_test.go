@@ -17,7 +17,9 @@ package provider
 import (
 	"testing"
 
+	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -26,25 +28,19 @@ import (
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 )
 
-// resources returns requests and limits both set to cpu and memory, parsed
+// resources returns limits of cpu and memory with no requests, parsed
 // independently of the code under test.
 func resources(cpu, memory string) corev1.ResourceRequirements {
-	return corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(cpu),
-			corev1.ResourceMemory: resource.MustParse(memory),
-		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(cpu),
-			corev1.ResourceMemory: resource.MustParse(memory),
-		},
-	}
+	return corev1.ResourceRequirements{Limits: corev1.ResourceList{
+		corev1.ResourceCPU:    resource.MustParse(cpu),
+		corev1.ResourceMemory: resource.MustParse(memory),
+	}}
 }
 
 // TestGAValues pins the values Sync uses for unset fields. They are frozen from
-// v2.0.0 GA until the release that declares them as Provider defaults (spec
-// 015, §4.13), and must equal the defaults: blocks and uiSchema defaultValues
-// in definition/topologies/cluster/topology.yaml.
+// this provider's first release built for v2.0.0 until the release that
+// declares them as Provider defaults (spec 015, §4.13).
+// TestDefaultSourcesAgree checks that topology.yaml carries the same ones.
 func TestGAValues(t *testing.T) {
 	t.Parallel()
 
@@ -180,4 +176,72 @@ func TestProxyResources(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// TestDefaultEngineSizing pins what the default engine resources size: the
+// "small" my.cnf, as in v1, and the smallest PMM client.
+func TestDefaultEngineSizing(t *testing.T) {
+	t.Parallel()
+
+	res := engineResources(corev1alpha1.ComponentSpec{})
+	assert.Equal(t, pxcConfigSizeSmall, defaultConfigurationForEngine(defaultEngineReplicas, &res))
+
+	pmm, err := pmmResources(&res, nil)
+	require.NoError(t, err)
+	assert.Equal(t, pmmRequestsSmall, pmm.Requests)
+}
+
+func TestApplyScheduling(t *testing.T) {
+	t.Parallel()
+
+	podLabels := map[string]string{"app.kubernetes.io/component": "pxc"}
+	userAffinity := &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{}}
+	spread := []corev1.TopologySpreadConstraint{{MaxSkew: 1, TopologyKey: corev1.LabelTopologyZone}}
+
+	t.Run("unset gets v1's preferred anti-affinity, selecting the component's pods", func(t *testing.T) {
+		t.Parallel()
+		pod := &pxcv1.PodSpec{}
+		applyScheduling(pod, nil, podLabels)
+
+		require.NotNil(t, pod.Affinity)
+		require.NotNil(t, pod.Affinity.Advanced)
+		anti := pod.Affinity.Advanced.PodAntiAffinity
+		require.NotNil(t, anti)
+		assert.Empty(t, anti.RequiredDuringSchedulingIgnoredDuringExecution, "must schedule on a single node")
+		require.Len(t, anti.PreferredDuringSchedulingIgnoredDuringExecution, 1)
+		term := anti.PreferredDuringSchedulingIgnoredDuringExecution[0]
+		assert.Equal(t, int32(1), term.Weight)
+		assert.Equal(t, corev1.LabelHostname, term.PodAffinityTerm.TopologyKey)
+		assert.Equal(t, podLabels, term.PodAffinityTerm.LabelSelector.MatchLabels)
+		assert.Nil(t, pod.TopologySpreadConstraints)
+	})
+
+	t.Run("empty policy means no affinity", func(t *testing.T) {
+		t.Parallel()
+		pod := &pxcv1.PodSpec{}
+		applyScheduling(pod, &apicommon.SchedulingPolicy{}, podLabels)
+
+		require.NotNil(t, pod.Affinity)
+		assert.Nil(t, pod.Affinity.Advanced)
+		require.NotNil(t, pod.Affinity.TopologyKey)
+		assert.Equal(t, pxcv1.AffinityTopologyKeyOff, *pod.Affinity.TopologyKey)
+		assert.Nil(t, pod.TopologySpreadConstraints)
+	})
+
+	t.Run("a policy with only spread constraints replaces the default affinity", func(t *testing.T) {
+		t.Parallel()
+		pod := &pxcv1.PodSpec{}
+		applyScheduling(pod, &apicommon.SchedulingPolicy{TopologySpreadConstraints: &spread}, podLabels)
+
+		assert.Equal(t, pxcv1.AffinityTopologyKeyOff, *pod.Affinity.TopologyKey)
+		require.Len(t, pod.TopologySpreadConstraints, 1)
+	})
+
+	t.Run("the user's affinity is used as is", func(t *testing.T) {
+		t.Parallel()
+		pod := &pxcv1.PodSpec{}
+		applyScheduling(pod, &apicommon.SchedulingPolicy{Affinity: userAffinity}, podLabels)
+
+		assert.Equal(t, userAffinity, pod.Affinity.Advanced)
+	})
 }

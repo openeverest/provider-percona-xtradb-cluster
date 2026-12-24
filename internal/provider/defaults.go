@@ -24,17 +24,28 @@ import (
 
 // The values Sync uses for a field the Instance leaves unset (spec 015,
 // §4.13). Each one is also the uiSchema defaultValue and the defaults: block
-// in definition/topologies/cluster/topology.yaml, and follows what a v1 user
-// got from the wizard's pre-selected "small" size, with requests equal to
-// limits.
+// in definition/topologies/cluster/topology.yaml (TestDefaultSourcesAgree
+// checks that the three agree), and follows what a v1 user got from the
+// wizard's pre-selected "small" size. Resources are limits only: Kubernetes
+// sets a missing request to its limit.
 //
-// They are frozen from v2.0.0 GA until the release that declares them as
-// Provider defaults: an Instance created before then holds none of them in its
-// spec, so changing one here would resize every running database that relied
-// on it.
+// They are frozen from this provider's first release built for v2.0.0 until
+// the release that declares them as Provider defaults: an Instance created
+// before then holds none of them in its spec, so changing one here would
+// resize every running database that relied on it.
+//
+// How {} reads for each core-typed group, which never changes between
+// releases:
+//   - resources (engine, proxy) and schedulingPolicy (engine, proxy) are
+//     defaultable: unset gets the default, and {} means none (no limits, no
+//     affinity or spread constraints), which the default never overrides;
+//   - storage (engine, proxy) is defaulted per leaf: storage: {}, or a
+//     storage that sets only a class, gets the default size.
 const (
 	defaultEngineReplicas int32 = 3
-	// defaultProxyReplicas equals the engine replicas, as in v1.
+	// defaultProxyReplicas is v1's value for its default 3-node cluster (v1
+	// set as many proxies as engine nodes; a default can't depend on
+	// another field).
 	defaultProxyReplicas int32 = 3
 
 	defaultEngineCPU         = "1"
@@ -44,34 +55,30 @@ const (
 	defaultProxyType = common.ProxyTypeHAProxy
 
 	// The proxy has one resources default, HAProxy's, whatever its type:
-	// a declared default can't depend on another field. ProxySQL needs more,
-	// so Validate requires it to set at least proxySQLMinCPU and
-	// proxySQLMinMemory itself.
+	// a declared default can't depend on another field. ProxySQL needs more
+	// memory, so Validate requires a ProxySQL proxy to have at least
+	// proxySQLMinMemory.
 	defaultProxyCPU    = "200m"
 	defaultProxyMemory = "200Mi"
 
 	// defaultProxySQLStorageSize is the ProxySQL PVC size when the Instance
 	// sets none: the same 2Gi the operator's default custom resource and v1
-	// use.
+	// use. HAProxy holds no data and ignores it.
 	defaultProxySQLStorageSize = "2Gi"
 )
 
-// equalRequestsAndLimits returns requests and limits both set to cpu and
-// memory.
-func equalRequestsAndLimits(cpu, memory string) corev1.ResourceRequirements {
-	list := func() corev1.ResourceList {
-		return corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse(cpu),
-			corev1.ResourceMemory: resource.MustParse(memory),
-		}
-	}
-	return corev1.ResourceRequirements{Requests: list(), Limits: list()}
+// limits returns resources limited to cpu and memory, with no requests.
+func limits(cpu, memory string) corev1.ResourceRequirements {
+	return corev1.ResourceRequirements{Limits: corev1.ResourceList{
+		corev1.ResourceCPU:    resource.MustParse(cpu),
+		corev1.ResourceMemory: resource.MustParse(memory),
+	}}
 }
 
 // defaultEngineResources are the CPU and memory of each PXC node when the
 // Instance sets no engine resources.
 func defaultEngineResources() corev1.ResourceRequirements {
-	return equalRequestsAndLimits(defaultEngineCPU, defaultEngineMemory)
+	return limits(defaultEngineCPU, defaultEngineMemory)
 }
 
 // engineResources returns the Instance's resources for the engine component,
@@ -85,12 +92,11 @@ func engineResources(engine corev1alpha1.ComponentSpec) corev1.ResourceRequireme
 	return defaultEngineResources()
 }
 
-// defaultProxyResources are the CPU and memory requests and limits applied to
-// the proxy pods when the Instance sets none, so a proxy is never left
-// unbounded. They are HAProxy's v1 values; a ProxySQL proxy never gets them,
-// since Validate rejects one without enough resources.
+// defaultProxyResources are the CPU and memory limits of the proxy pods when
+// the Instance sets none, so a proxy is never left unbounded. They are
+// HAProxy's v1 values; Validate rejects a ProxySQL proxy left with them.
 func defaultProxyResources() corev1.ResourceRequirements {
-	return equalRequestsAndLimits(defaultProxyCPU, defaultProxyMemory)
+	return limits(defaultProxyCPU, defaultProxyMemory)
 }
 
 // proxyTypeOf returns the proxy type the Instance asks for, the provider's

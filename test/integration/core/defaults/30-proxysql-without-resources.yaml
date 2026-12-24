@@ -1,5 +1,6 @@
 # The proxy's resources default is HAProxy's, too small for ProxySQL, so a
-# ProxySQL proxy must set limits of at least 600m CPU and 1Gi memory.
+# ProxySQL proxy that sets no resources is rejected: it needs at least 1G of
+# memory.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:

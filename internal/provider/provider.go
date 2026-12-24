@@ -292,7 +292,7 @@ func SyncPXC(c *controller.Context) error {
 	nodes := engineReplicas(c)
 	pxc.Spec.PXC.Size = nodes
 	applyEngineSizing(pxc.Spec.PXC.PodSpec, engine)
-	applyScheduling(pxc.Spec.PXC.PodSpec, engine.SchedulingPolicy, naming.LabelsPXC(pxc), corev1.LabelHostname)
+	applyScheduling(pxc.Spec.PXC.PodSpec, engine.SchedulingPolicy, naming.LabelsPXC(pxc))
 
 	proxy, ok := c.Instance().Spec.Components[common.ComponentProxy]
 	if !ok {
@@ -301,8 +301,6 @@ func SyncPXC(c *controller.Context) error {
 
 	proxyType := proxyTypeOf(proxy)
 	proxies := proxyReplicas(c)
-	// Proxies hold no data, so their replicas may share a node.
-	proxyAntiAffinityKey := pxcv1.AffinityTopologyKeyOff
 	resources := proxyResources(proxy)
 
 	if proxyType == common.ProxyTypeProxySQL {
@@ -319,7 +317,7 @@ func SyncPXC(c *controller.Context) error {
 				VolumeSpec: volumeSpec,
 			},
 		}
-		applyScheduling(&pxc.Spec.ProxySQL.PodSpec, proxy.SchedulingPolicy, naming.LabelsProxySQL(pxc), proxyAntiAffinityKey)
+		applyScheduling(&pxc.Spec.ProxySQL.PodSpec, proxy.SchedulingPolicy, naming.LabelsProxySQL(pxc))
 	} else {
 		if pxc.Spec.HAProxy == nil {
 			pxc.Spec.HAProxy = &pxcv1.HAProxySpec{}
@@ -328,7 +326,7 @@ func SyncPXC(c *controller.Context) error {
 		pxc.Spec.HAProxy.Size = proxies
 		pxc.Spec.HAProxy.Resources = resources
 		pxc.Spec.ProxySQL = nil
-		applyScheduling(&pxc.Spec.HAProxy.PodSpec, proxy.SchedulingPolicy, naming.LabelsHAProxy(pxc), proxyAntiAffinityKey)
+		applyScheduling(&pxc.Spec.HAProxy.PodSpec, proxy.SchedulingPolicy, naming.LabelsHAProxy(pxc))
 	}
 	labelPods(c, pxc)
 
@@ -467,6 +465,15 @@ func SyncPXC(c *controller.Context) error {
 			return err
 		}
 	}
+
+	live := &pxcv1.PerconaXtraDBCluster{}
+	switch err := c.Get(live, c.Name()); {
+	case apierrors.IsNotFound(err):
+		live = nil
+	case err != nil:
+		return fmt.Errorf("get current PerconaXtraDBCluster: %w", err)
+	}
+	backOffRejectedResize(live, pxc)
 
 	if err := c.Apply(pxc); err != nil {
 		return err
