@@ -625,6 +625,21 @@ func selectPITRBaseBackup(
 		if pitr.Date != nil {
 			msg = fmt.Sprintf("%s at or before %s", msg, pitr.Date.UTC().Format(time.RFC3339))
 		}
+
+		// A target in the past can never gain a base: any backup that
+		// completes from now on completes after it, so "at or before target"
+		// can never become true. Without this, a restore with no base at
+		// admission time (e.g. a target before an Instance's first backup, or
+		// before a v1-to-v2 migration's handover) stays Pending forever
+		// instead of ever reporting an outcome.
+		if pitr.Date != nil && pitr.Date.Time.Before(time.Now()) {
+			return "", &controller.RestoreExecutionStatus{
+				State:              backupv1alpha1.RestoreStateFailed,
+				Message:            msg + "; the target is in the past and no backup can ever complete at or before it",
+				OperatorRestoreRef: opRef,
+			}
+		}
+
 		return "", &controller.RestoreExecutionStatus{
 			State:              backupv1alpha1.RestoreStatePending,
 			Message:            msg,

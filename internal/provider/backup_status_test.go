@@ -47,7 +47,22 @@ func mkOpBackup(name string, offset time.Duration, restorable bool, gap bool) px
 func TestPITRWindow_NoBackups(t *testing.T) {
 	t.Parallel()
 
-	got := pitrWindow(nil)
+	got := pitrWindow(nil, nil)
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, pitrReasonNoBackups, got.Reason)
+	assert.Nil(t, got.EarliestRestorableTime)
+}
+
+func TestPITRWindow_NoInstanceBaseBackup(t *testing.T) {
+	t.Parallel()
+
+	// Operator backups exist (e.g. a v1 cluster's pre-adoption backups), but
+	// this Instance has no v2 Backup of its own on the storage yet: nothing
+	// selectPITRBaseBackup could ever use as a base.
+	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
+		mkOpBackup("b1", 0, true, false),
+	}, nil)
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
@@ -57,11 +72,12 @@ func TestPITRWindow_NoBackups(t *testing.T) {
 func TestPITRWindow_NoGapSpansAllBackups(t *testing.T) {
 	t.Parallel()
 
+	earliestBase := metav1.NewTime(pitrBase)
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("b1", 0, true, false),
 		mkOpBackup("b2", time.Hour, true, false),
 		mkOpBackup("b3", 2*time.Hour, true, false),
-	})
+	}, &earliestBase)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -74,13 +90,14 @@ func TestPITRWindow_NoGapSpansAllBackups(t *testing.T) {
 func TestPITRWindow_TruncatesAtGap(t *testing.T) {
 	t.Parallel()
 
+	earliestBase := metav1.NewTime(pitrBase)
 	// b2 is marked: the stream broke after it. Only b3 onwards can be trusted.
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("b1", 0, true, false),
 		mkOpBackup("b2", time.Hour, true, true),
 		mkOpBackup("b3", 2*time.Hour, true, false),
 		mkOpBackup("b4", 3*time.Hour, true, false),
-	})
+	}, &earliestBase)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -92,10 +109,11 @@ func TestPITRWindow_TruncatesAtGap(t *testing.T) {
 func TestPITRWindow_NewestBackupMarkedIsUnavailable(t *testing.T) {
 	t.Parallel()
 
+	earliestBase := metav1.NewTime(pitrBase)
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("b1", 0, true, false),
 		mkOpBackup("b2", time.Hour, true, true),
-	})
+	}, &earliestBase)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
@@ -110,12 +128,13 @@ func TestPITRWindow_NewestBackupMarkedIsUnavailable(t *testing.T) {
 func TestPITRWindow_OlderUnmarkedBackupsDoNotWidenWindow(t *testing.T) {
 	t.Parallel()
 
+	earliestBase := metav1.NewTime(pitrBase)
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("b1", 0, true, false),
 		mkOpBackup("b2", time.Hour, true, false),
 		mkOpBackup("b3", 2*time.Hour, true, true),
 		mkOpBackup("b4", 3*time.Hour, true, false),
-	})
+	}, &earliestBase)
 
 	require.NotNil(t, got)
 	assert.Equal(t, pitrBase.Add(3*time.Hour), got.EarliestRestorableTime.Time)
@@ -124,13 +143,52 @@ func TestPITRWindow_OlderUnmarkedBackupsDoNotWidenWindow(t *testing.T) {
 func TestPITRWindow_NoRestorableTimeYet(t *testing.T) {
 	t.Parallel()
 
+	earliestBase := metav1.NewTime(pitrBase)
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("b1", 0, false, false),
-	})
+	}, &earliestBase)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Nil(t, got.LatestRestorableTime)
+}
+
+// After a v1-to-v2 adoption, the operator's own backups still include v1's
+// pre-adoption backups (same cluster+storage names). Those aren't a valid
+// PITR base, so the window must start no earlier than this Instance's own
+// first v2 Backup, even if that pushes the start past backups the operator
+// reports as clean.
+func TestPITRWindow_ClampsToInstanceBaseAfterAdoption(t *testing.T) {
+	t.Parallel()
+
+	// v1's backup completed before the handover; the v2 Instance's own base
+	// only exists from +2h on.
+	earliestBase := metav1.NewTime(pitrBase.Add(2 * time.Hour))
+	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
+		mkOpBackup("v1-backup", 0, true, false),
+		mkOpBackup("v2-backup", 2*time.Hour, true, false),
+	}, &earliestBase)
+
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, earliestBase.Time, got.EarliestRestorableTime.Time)
+	assert.NotEmpty(t, got.Message)
+}
+
+// Right after the handover, before v2's first full backup completes, no
+// point is restorable at all: the clamp can push earliest past the stream's
+// reported end.
+func TestPITRWindow_NoInstanceBackupCompletedWithinStream(t *testing.T) {
+	t.Parallel()
+
+	earliestBase := metav1.NewTime(pitrBase.Add(10 * time.Hour))
+	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
+		mkOpBackup("v1-backup", 0, true, false),
+	}, &earliestBase)
+
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 }
 
 func TestCollectStorageBackups_FiltersAndSorts(t *testing.T) {
