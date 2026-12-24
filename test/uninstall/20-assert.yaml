@@ -1,0 +1,6 @@
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: after-uninstall
+status:
+  state: ready
