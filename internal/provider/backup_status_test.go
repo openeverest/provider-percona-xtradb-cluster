@@ -7,6 +7,7 @@ import (
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -189,6 +190,48 @@ func TestPITRWindow_NoInstanceBackupCompletedWithinStream(t *testing.T) {
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
+}
+
+func mkCollectorPod(name string, waitingReason string, restarts int32) corev1.Pod {
+	cs := corev1.ContainerStatus{Name: pitrCollectorContainerName, RestartCount: restarts}
+	if waitingReason != "" {
+		cs.State = corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: waitingReason}}
+	}
+	return corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "everest"},
+		Status:     corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{cs}},
+	}
+}
+
+func TestCollectorCrashLoopStatus_NoPods(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, collectorCrashLoopStatus(nil))
+}
+
+func TestCollectorCrashLoopStatus_HealthyPod(t *testing.T) {
+	t.Parallel()
+
+	got := collectorCrashLoopStatus([]corev1.Pod{mkCollectorPod("pxc-pitr-abc", "", 0)})
+	assert.Nil(t, got)
+}
+
+func TestCollectorCrashLoopStatus_OtherWaitingReasonIsIgnored(t *testing.T) {
+	t.Parallel()
+
+	got := collectorCrashLoopStatus([]corev1.Pod{mkCollectorPod("pxc-pitr-abc", "ContainerCreating", 0)})
+	assert.Nil(t, got)
+}
+
+func TestCollectorCrashLoopStatus_CrashLoopBackOff(t *testing.T) {
+	t.Parallel()
+
+	got := collectorCrashLoopStatus([]corev1.Pod{mkCollectorPod("pxc-pitr-abc", "CrashLoopBackOff", 3)})
+	require.NotNil(t, got)
+	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, pitrReasonCollectorCrashLooping, got.Reason)
+	assert.Contains(t, got.Message, "pxc-pitr-abc")
+	assert.Contains(t, got.Message, "3 restarts")
 }
 
 func TestCollectStorageBackups_FiltersAndSorts(t *testing.T) {
