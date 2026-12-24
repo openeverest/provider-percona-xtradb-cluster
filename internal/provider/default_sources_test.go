@@ -155,6 +155,37 @@ func uiDefaults(t *testing.T, node any, out map[string]string) {
 	}
 }
 
+// uiRequired collects every uiSchema field with a path that the form marks
+// required, in any mode.
+func uiRequired(t *testing.T, node any, out map[string]bool) {
+	t.Helper()
+	switch n := node.(type) {
+	case map[string]any:
+		if path, ok := n["path"].(string); ok {
+			if validation, ok := n["validation"].(map[string]any); ok {
+				rules := []any{validation}
+				if modes, ok := validation["modes"].(map[string]any); ok {
+					for _, mode := range modes {
+						rules = append(rules, mode)
+					}
+				}
+				for _, rule := range rules {
+					if r, ok := rule.(map[string]any); ok && r["required"] == true {
+						out[path] = true
+					}
+				}
+			}
+		}
+		for _, child := range n {
+			uiRequired(t, child, out)
+		}
+	case []any:
+		for _, child := range n {
+			uiRequired(t, child, out)
+		}
+	}
+}
+
 // sameValue compares two values as quantities when both parse as one, and as
 // strings otherwise.
 func sameValue(a, b string) bool {
@@ -169,6 +200,7 @@ func sameValue(a, b string) bool {
 // TestDefaultSourcesAgree checks that a value written in several places
 // agrees (spec 015, round 8): the Go shape defaults with the defaults: blocks
 // and uiSchema, and the uiSchema capacity pre-fills with the default preset.
+// The form must also not require the resources, whose absence is documented.
 func TestDefaultSourcesAgree(t *testing.T) {
 	t.Parallel()
 	src := loadTopologySource(t)
@@ -201,6 +233,18 @@ func TestDefaultSourcesAgree(t *testing.T) {
 				_, ok := want[path]
 				assert.True(t, ok, "%s has a uiSchema defaultValue but neither a Go default nor a preset value", path)
 			}
+		}
+	})
+
+	t.Run("uiSchema requires no resources field", func(t *testing.T) {
+		t.Parallel()
+		// Absent resources ask for no limits. A required field would also
+		// keep the form from editing an Instance without them.
+		required := map[string]bool{}
+		uiRequired(t, src.UI, required)
+		require.NotEmpty(t, required)
+		for path := range required {
+			assert.NotContains(t, path, ".resources.", "%s may be absent, so the form must not require it", path)
 		}
 	})
 

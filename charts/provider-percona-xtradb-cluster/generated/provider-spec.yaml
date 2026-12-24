@@ -439,6 +439,7 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 0.2
+                    helperText: Leave empty for no limits.
                     label: CPU
                     step: 0.1
                   path: spec.components.proxy.resources.limits.cpu
@@ -448,6 +449,7 @@ spec:
                 memory:
                   fieldParams:
                     defaultValue: 200
+                    helperText: Leave empty for no limits.
                     label: Memory
                     step: 50
                     unit: Mi
@@ -578,13 +580,13 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 1
+                    helperText: Leave empty for no limits.
                     label: CPU
                     step: 1
                   path: spec.components.engine.resources.limits.cpu
                   uiType: quantity
                   validation:
                     min: 0.6
-                    required: true
                 disk:
                   fieldParams:
                     defaultValue: 25
@@ -604,14 +606,17 @@ spec:
                 memory:
                   fieldParams:
                     defaultValue: 3
+                    helperText: Leave empty for no limits.
                     label: Memory
                     step: 0.1
                     unit: Gi
                   path: spec.components.engine.resources.limits.memory
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: '!has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
+                        message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                     min: 0.512
-                    required: true
               groupType: line
               uiType: group
           componentsOrder:
