@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
@@ -152,11 +153,25 @@ func nodes(change func(*pxcv1.AppStatus)) func(*pxcv1.PerconaXtraDBCluster) {
 }
 
 // failing puts the cluster in the state the operator leaves it in when a pass
-// over it fails: the error comes after what its last complete pass said
-// about the pods.
+// over it has just failed: the error comes after what its last complete pass
+// said about the pods.
 func failing(message string) func(*pxcv1.PerconaXtraDBCluster) {
+	return failingFor(message, 0)
+}
+
+// failingFor puts the cluster in the state the operator leaves it in when its
+// passes over it have been failing for d: it stamps an error condition with
+// the time of the first failing pass, and records that pass's error.
+func failingFor(message string, d time.Duration) func(*pxcv1.PerconaXtraDBCluster) {
 	return func(pxc *pxcv1.PerconaXtraDBCluster) {
 		pxc.Status.Status = pxcv1.AppStateError
+		pxc.Status.Conditions = append(pxc.Status.Conditions, pxcv1.ClusterCondition{
+			Type:               pxcv1.AppStateError,
+			Status:             pxcv1.ConditionTrue,
+			Reason:             "ErrorReconcile",
+			Message:            message,
+			LastTransitionTime: metav1.NewTime(time.Now().Add(-d).Truncate(time.Second)),
+		})
 		pxc.Status.Messages = append(pxc.Status.Messages, "Error: "+message)
 	}
 }
@@ -441,6 +456,72 @@ func TestStatus(t *testing.T) {
 					"the object has been modified; please apply your changes to the latest version and try again")),
 			message:   "Waiting for the operator to retry a conflicting write",
 			available: controller.Available,
+		},
+		{
+			name: "an exec into a binlog collector pod that is being replaced fails the operator's pass",
+			cluster: readyCluster(failing("exec binlog collector pod my-pxc-pitr-58c9747c5c-67bdw: " +
+				`failed to execute command in pod: unable to upgrade connection: container not found ("pitr")`)),
+			message:   "Waiting for the binlog collector to restart",
+			available: controller.Available,
+		},
+		{
+			name: "an exec into the binlog collector pod that fails otherwise is an error",
+			cluster: readyCluster(failing("exec binlog collector pod my-pxc-pitr-58c9747c5c-67bdw: " +
+				`failed to execute command in pod: pods "my-pxc-pitr-58c9747c5c-67bdw" is forbidden`)),
+			message:   "The operator reports an error: exec binlog collector pod",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  corev1alpha1.ReasonEngineError,
+				Message: "is forbidden",
+			}},
+		},
+		{
+			name: "HAProxy being replaced refuses the smart update's connection",
+			cluster: readyCluster(failing("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"dial tcp 10.96.110.223:3306: connect: connection refused")),
+			message:   "Waiting for the proxy pods to restart",
+			available: controller.Available,
+		},
+		{
+			name: "ProxySQL being replaced leaves the smart update no address to connect to",
+			cluster: readyCluster(proxySQLCluster, failing("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"dial tcp: lookup my-pxc-proxysql-unready.db on 10.96.0.10:53: no such host")),
+			sets:      []*appsv1.StatefulSet{rolledOut("pxc"), rolledOut("proxysql")},
+			message:   "Waiting for the proxy pods to restart",
+			available: controller.Available,
+		},
+		{
+			name: "a proxy that rejects the operator's credentials is no restart",
+			cluster: readyCluster(failing("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"Error 1045 (28000): Access denied for user 'monitor'@'10.42.0.12' (using password: YES)")),
+			message:   "The operator reports an error",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  reasonAuthenticationFailed,
+				Message: "Access denied for user 'monitor'",
+			}},
+		},
+		{
+			name: "a refused connection to a PXC node is an error",
+			cluster: readyCluster(failing("manage sys users: get pxc users: connect to pxc: " +
+				"dial tcp 10.42.0.15:33062: connect: connection refused")),
+			message:   "The operator reports an error: manage sys users",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  corev1alpha1.ReasonEngineError,
+				Message: "connect: connection refused",
+			}},
+		},
+		{
+			name: "an error that is usually no failure is one once it lasts",
+			cluster: readyCluster(failingFor("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"dial tcp 10.96.110.223:3306: connect: connection refused", transientErrorLimit+time.Minute)),
+			message:   "The operator reports an error: pxc upgrade error",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  corev1alpha1.ReasonEngineError,
+				Message: "connect: connection refused",
+			}},
 		},
 		{
 			name:      "upstream error",
@@ -812,6 +893,135 @@ func TestStatusWithoutUsersSecret(t *testing.T) {
 			assert.True(t, got.ConnectionDetails.IsEmpty())
 		})
 	}
+}
+
+// TestUpstreamErrorTransience covers which operator errors are no failure,
+// and for how long.
+func TestUpstreamErrorTransience(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 24, 12, 0, 0, 0, time.UTC)
+	const (
+		collectorExec = "exec binlog collector pod my-pxc-pitr-79c8f8b4d8-xfw5b: failed to execute command in pod: " +
+			`unable to upgrade connection: container not found ("pitr")`
+		haproxyRefused = "pxc upgrade error: smart update: get primary pod: failed to get proxy connection: " +
+			"dial tcp 10.96.110.223:3306: connect: connection refused"
+		proxySQLUnresolved = "pxc upgrade error: smart update: get primary pod: failed to get proxy connection: " +
+			"dial tcp: lookup my-pxc-proxysql-unready.db on 10.96.0.10:53: no such host"
+		podWaitLimit = "pxc upgrade error: smart update: failed to apply changes: failed to wait pod: reach pod wait limit"
+		conflict     = `reconcile users: update internal secret: Operation cannot be fulfilled on secrets "internal-my-pxc"`
+	)
+	// erroring returns a cluster whose passes have failed with message since
+	// the given time, as the operator records it.
+	erroring := func(message string, since time.Time) *pxcv1.PerconaXtraDBCluster {
+		return readyCluster(func(pxc *pxcv1.PerconaXtraDBCluster) {
+			pxc.Status.Status = pxcv1.AppStateError
+			pxc.Status.Conditions = append(pxc.Status.Conditions, pxcv1.ClusterCondition{
+				Type:               pxcv1.AppStateError,
+				Status:             pxcv1.ConditionTrue,
+				LastTransitionTime: metav1.NewTime(since),
+			})
+			pxc.Status.Messages = []string{"Error: " + message}
+		})
+	}
+
+	tests := []struct {
+		name    string
+		cluster *pxcv1.PerconaXtraDBCluster
+		// wait is what the cluster waits for; "" when the error is a
+		// failure, which every error here reports as EngineError.
+		wait string
+	}{
+		{name: "binlog collector being replaced", cluster: erroring(collectorExec, now.Add(-time.Minute)), wait: "Waiting for the binlog collector to restart"},
+		{name: "HAProxy being replaced", cluster: erroring(haproxyRefused, now.Add(-time.Minute)), wait: "Waiting for the proxy pods to restart"},
+		{name: "ProxySQL being replaced", cluster: erroring(proxySQLUnresolved, now.Add(-time.Minute)), wait: "Waiting for the proxy pods to restart"},
+		{name: "pod wait limit", cluster: erroring(podWaitLimit, now.Add(-time.Minute)), wait: "Waiting for a pod to restart"},
+		{name: "write conflict", cluster: erroring(conflict, now.Add(-time.Minute)), wait: "Waiting for the operator to retry a conflicting write"},
+		{
+			name:    "just within the limit",
+			cluster: erroring(collectorExec, now.Add(-transientErrorLimit+time.Second)),
+			wait:    "Waiting for the binlog collector to restart",
+		},
+		{name: "binlog collector error that lasts", cluster: erroring(collectorExec, now.Add(-transientErrorLimit))},
+		{name: "HAProxy error that lasts", cluster: erroring(haproxyRefused, now.Add(-transientErrorLimit-time.Hour))},
+		{name: "ProxySQL error that lasts", cluster: erroring(proxySQLUnresolved, now.Add(-transientErrorLimit))},
+		{name: "pod wait limit that lasts", cluster: erroring(podWaitLimit, now.Add(-transientErrorLimit))},
+		{name: "write conflict that lasts", cluster: erroring(conflict, now.Add(-transientErrorLimit))},
+		{
+			name: "an error the operator does not date",
+			cluster: readyCluster(func(pxc *pxcv1.PerconaXtraDBCluster) {
+				pxc.Status.Status = pxcv1.AppStateError
+				pxc.Status.Conditions = nil
+				pxc.Status.Messages = []string{"Error: " + collectorExec}
+			}),
+			wait: "Waiting for the binlog collector to restart",
+		},
+		{
+			name: "an error condition from an earlier run of failing passes does not date the error",
+			cluster: readyCluster(func(pxc *pxcv1.PerconaXtraDBCluster) {
+				pxc.Status.Status = pxcv1.AppStateError
+				pxc.Status.Conditions = []pxcv1.ClusterCondition{
+					{Type: pxcv1.AppStateError, Status: pxcv1.ConditionTrue, LastTransitionTime: metav1.NewTime(now.Add(-time.Hour))},
+					{Type: pxcv1.AppStateReady, Status: pxcv1.ConditionTrue, LastTransitionTime: metav1.NewTime(now.Add(-30 * time.Minute))},
+				}
+				pxc.Status.Messages = []string{"Error: " + collectorExec}
+			}),
+			wait: "Waiting for the binlog collector to restart",
+		},
+		{
+			name: "exec into the collector refused",
+			cluster: erroring("exec binlog collector pod my-pxc-pitr-79c8f8b4d8-xfw5b: failed to execute command in pod: "+
+				`pods "my-pxc-pitr-79c8f8b4d8-xfw5b" is forbidden`, now.Add(-time.Minute)),
+		},
+		{
+			name:    "container not found outside the binlog collector",
+			cluster: erroring(`reconcile users: exec my-pxc-pxc-0: container not found ("pxc")`, now.Add(-time.Minute)),
+		},
+		{
+			name: "proxy connection failing otherwise",
+			cluster: erroring("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"dial tcp 10.96.110.223:3306: i/o timeout", now.Add(-time.Minute)),
+		},
+		{
+			name: "connection refused outside the proxy connection",
+			cluster: erroring("manage sys users: get pxc users: connect to pxc: dial tcp 10.42.0.15:33062: connect: connection refused",
+				now.Add(-time.Minute)),
+		},
+		{
+			name: "no such host outside the proxy connection",
+			cluster: erroring("reconcile backups: get storage: dial tcp: lookup minio.db on 10.96.0.10:53: no such host",
+				now.Add(-time.Minute)),
+		},
+		{name: "unrelated error", cluster: erroring("PXC service upgrade error: create service: services is forbidden", now.Add(-time.Minute))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			message, wait := upstreamError(tt.cluster, now)
+			require.NotEmpty(t, message)
+			assert.Equal(t, tt.wait, wait)
+
+			got := observe(tt.cluster, nil, nil, "", now)
+			if tt.wait != "" {
+				assert.Empty(t, got.Problems)
+				assert.Equal(t, tt.wait, got.Message)
+				return
+			}
+			require.Len(t, got.Problems, 1)
+			assert.Equal(t, corev1alpha1.ReasonEngineError, got.Problems[0].Reason)
+			assert.Equal(t, message, got.Problems[0].Message)
+			assert.Equal(t, "The operator reports an error: "+message, got.Message)
+		})
+	}
+}
+
+func TestUpstreamErrorNone(t *testing.T) {
+	t.Parallel()
+
+	message, wait := upstreamError(readyCluster(), time.Now())
+	assert.Empty(t, message)
+	assert.Empty(t, wait)
 }
 
 func TestUpstreamErrorReason(t *testing.T) {

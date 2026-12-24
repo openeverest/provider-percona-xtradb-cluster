@@ -204,7 +204,7 @@ A problem makes the `Instance` not `Ready`, with a reason that says what is wron
 | `CrashLoopBackOff`, `ImagePullBackOff`, `Unschedulable` | A pod the operator waits for during a rolling update cannot start. |
 | `EngineError` | Any other error the operator reports; the message quotes it. |
 
-Two operator errors are not problems, because the operator retries them on its next pass: a pod that takes longer than the operator's wait limit to restart, and a write that conflicted with another one. While either lasts, the `Instance` waits and says so.
+Some operator errors are not problems, because the operator retries them on its next pass: a pod that takes longer than the operator's wait limit to restart, a write that conflicted with another one, an exec into a binlog collector pod that is being replaced, and a smart update that cannot reach the HAProxy or ProxySQL pods while they are being replaced. While one lasts, the `Instance` waits and says so. One that lasts 10 minutes is reported as a problem after all, from the operator's error condition: the operator keeps the first error until a pass succeeds, so by then its passes may be failing for another reason.
 
 What the provider cannot know:
 
