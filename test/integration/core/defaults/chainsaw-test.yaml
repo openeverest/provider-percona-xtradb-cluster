@@ -1,0 +1,80 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-defaults
+spec:
+  description: |
+    The values Sync uses for unset fields (spec 015, §4.13): a minimal
+    Instance gets the GA values, and an Instance that sets resources: {} and
+    storage: {} gets no requests or limits and the default storage size.
+    The Percona operator is scaled to 0, so only the PerconaXtraDBCluster the
+    provider renders is checked, matching other integration suites.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,pxc.pxc.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-xtradb-cluster
+        tail: 100
+  steps:
+    - name: scale-down-pxc-operator
+      try:
+        - script:
+            content: |
+              kubectl -n provider-system scale deployment/provider-percona-xtradb-cluster-operator --replicas=0
+              kubectl -n provider-system wait --for=jsonpath='{.spec.replicas}'=0 deployment/provider-percona-xtradb-cluster-operator --timeout=60s
+              # Operator-created webhook has no endpoints once scaled to 0.
+              kubectl delete validatingwebhookconfiguration percona-xtradbcluster-webhook --ignore-not-found
+        - assert:
+            file: 00-assert.yaml
+
+    - name: minimal-instance-gets-ga-values
+      try:
+        - apply:
+            file: 10-create-minimal.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: empty-groups
+      try:
+        - apply:
+            file: 20-create-empty-groups.yaml
+        - assert:
+            file: 20-assert.yaml
+
+    - name: delete-instances
+      try:
+        - script:
+            content: |
+              for name in test-pxc-defaults test-pxc-empty-groups; do
+                kubectl -n $NAMESPACE delete instance/$name pxc.pxc.percona.com/$name --wait=false --ignore-not-found
+              done
+              sleep 5
+              for name in test-pxc-defaults test-pxc-empty-groups; do
+                kubectl -n $NAMESPACE patch pxc.pxc.percona.com/$name -p '{"metadata":{"finalizers":null}}' --type merge || true
+              done
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-pxc-defaults
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-pxc-empty-groups
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: pxc.percona.com/v1
+            kind: PerconaXtraDBCluster
+            name: test-pxc-defaults
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: pxc.percona.com/v1
+            kind: PerconaXtraDBCluster
+            name: test-pxc-empty-groups
+            for:
+              deletion: {}

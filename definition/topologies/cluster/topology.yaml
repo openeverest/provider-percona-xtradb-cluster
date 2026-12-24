@@ -4,9 +4,25 @@
 config:
   parametersSchema: ClusterTopologyParameters
   components:
+    # The defaults: blocks carry the values Sync uses for an unset field
+    # (internal/provider/defaults.go), which the uiSchema defaultValues below
+    # repeat. Keep all three equal: they are frozen from v2.0.0 GA until the
+    # release that declares them as Provider defaults (spec 015, §4.13).
+    # resources is defaultable: {} means no requests or limits, and the
+    # default never overrides it. storage is defaulted per leaf: storage: {}
+    # gets the default size.
     engine:
       defaults:
         replicas: 3
+        resources:
+          requests:
+            cpu: "1"
+            memory: 3Gi
+          limits:
+            cpu: "1"
+            memory: 3Gi
+        storage:
+          size: 25Gi
       # Declared fields are the ones SyncPXC actually reads.
       supportedFields:
         properties:
@@ -20,12 +36,25 @@ config:
               affinity: {}
               topologySpreadConstraints: {}
     proxy:
+      # These resources are HAProxy's, the default type. With type proxysql
+      # and no resources, Sync uses ProxySQL's own default: 600m CPU and 1Gi
+      # memory, requests equal to limits.
       defaults:
         type: haproxy
-        replicas: 2
+        replicas: 3
+        resources:
+          requests:
+            cpu: 200m
+            memory: 200Mi
+          limits:
+            cpu: 200m
+            memory: 200Mi
+        storage:
+          size: 2Gi
       # resources applies to HAProxy or ProxySQL pods. storage gives
-      # ProxySQL a PersistentVolumeClaim; Validate rejects it for HAProxy,
-      # which holds no data.
+      # ProxySQL a PersistentVolumeClaim. Validate accepts storage for
+      # HAProxy too, since the UI always sends it, but Sync ignores it:
+      # HAProxy holds no data.
       supportedFields:
         properties:
           type: {enum: [haproxy, proxysql]}
@@ -87,7 +116,7 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "CPU"
-                defaultValue: 4
+                defaultValue: 1
                 step: 1
               validation:
                 min: 0.6
@@ -97,7 +126,7 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "Memory"
-                defaultValue: 8
+                defaultValue: 3
                 step: 0.1
                 unit: "Gi"
               validation:
@@ -108,7 +137,7 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "Disk"
-                defaultValue: 100
+                defaultValue: 25
                 unit: "Gi"
               validation:
                 min: 1
@@ -144,7 +173,7 @@ ui:
           path: spec.components.proxy.replicas
           fieldParams:
             label: "Number of proxy nodes"
-            defaultValue: 2
+            defaultValue: 3
           validation:
             min: 1
             int: true
@@ -167,11 +196,12 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "Memory"
-                defaultValue: 0.25
-                step: 0.05
-                unit: "Gi"
+                # In Mi, so the default is exactly HAProxy's 200Mi.
+                defaultValue: 200
+                step: 50
+                unit: "Mi"
               validation:
-                min: 0.1
+                min: 100
         proxyStorage:
           uiType: group
           groupType: line

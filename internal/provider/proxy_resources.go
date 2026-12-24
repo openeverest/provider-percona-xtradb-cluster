@@ -25,35 +25,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
-// defaultProxySQLStorageSize is the ProxySQL PVC size when the Instance sets
-// none: the same 2Gi the operator's default custom resource and v1 use.
-const defaultProxySQLStorageSize = "2Gi"
-
-// defaultProxyResources are the CPU and memory requests and limits applied to
-// HAProxy or ProxySQL pods when the Instance sets none, so a proxy is never
-// left unbounded. Fixed, rather than scaled to the engine size as v1 did.
-func defaultProxyResources() corev1.ResourceRequirements {
-	return corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("200m"),
-			corev1.ResourceMemory: resource.MustParse("256Mi"),
-		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("200m"),
-			corev1.ResourceMemory: resource.MustParse("256Mi"),
-		},
-	}
-}
-
-// proxyResources returns the Instance's resources for the proxy component, or
-// the provider's default when it sets none.
-func proxyResources(proxy corev1alpha1.ComponentSpec) corev1.ResourceRequirements {
-	if proxy.Resources != nil {
-		return *proxy.Resources
-	}
-	return defaultProxyResources()
-}
-
 // proxySQLVolumeSpec returns the VolumeSpec for ProxySQL's pods.
 //
 // A new cluster gets a PersistentVolumeClaim sized from
