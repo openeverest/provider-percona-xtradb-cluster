@@ -15,6 +15,7 @@
 package provider
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,11 +34,24 @@ func TestDefaultConfigurationForEngine(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, pxcConfigSizeTiny, defaultConfigurationForEngine(1, mem("512Mi")))
-	assert.Equal(t, pxcConfigSizeTiny, defaultConfigurationForEngine(1, mem("1Gi")))
-	assert.Equal(t, pxcConfigSizeSmall, defaultConfigurationForEngine(1, mem("2Gi")))
+	assert.Equal(t, withSingleNodeSuspectTimeout(pxcConfigSizeTiny), defaultConfigurationForEngine(1, mem("512Mi")))
+	assert.Equal(t, withSingleNodeSuspectTimeout(pxcConfigSizeTiny), defaultConfigurationForEngine(1, mem("1Gi")))
+	assert.Equal(t, withSingleNodeSuspectTimeout(pxcConfigSizeSmall), defaultConfigurationForEngine(1, mem("2Gi")))
 	assert.Equal(t, pxcConfigSizeSmall, defaultConfigurationForEngine(3, mem("4G")))
 	assert.Equal(t, pxcConfigSizeMedium, defaultConfigurationForEngine(3, mem("8Gi")))
 	assert.Equal(t, pxcConfigSizeLarge, defaultConfigurationForEngine(5, mem("32Gi")))
-	assert.Equal(t, pxcConfigSizeTiny, defaultConfigurationForEngine(1, nil))
+	assert.Equal(t, withSingleNodeSuspectTimeout(pxcConfigSizeTiny), defaultConfigurationForEngine(1, nil))
+}
+
+func TestWithSingleNodeSuspectTimeout(t *testing.T) {
+	t.Parallel()
+
+	for _, cfg := range []string{pxcConfigSizeSmall, pxcConfigSizeMedium, pxcConfigSizeLarge, pxcConfigSizeTiny} {
+		out := withSingleNodeSuspectTimeout(cfg)
+		assert.Contains(t, out, "evs.suspect_timeout=PT5S")
+		assert.NotContains(t, out, "evs.suspect_timeout=PT45S")
+		assert.NotContains(t, out, "evs.suspect_timeout=PT60S")
+		// Applying it twice must not duplicate the option.
+		assert.Equal(t, 1, strings.Count(out, "evs.suspect_timeout="))
+	}
 }
