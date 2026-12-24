@@ -509,6 +509,12 @@ func TestValidateLegacyInstanceWithoutSize(t *testing.T) {
 			res := p.Validate(controller.ValidationInput{Instance: tt.in, Old: tt.old})
 			if !tt.wantErr {
 				assert.Empty(t, res.Errors)
+				if tt.in.Spec.Components[common.ComponentEngine].Storage == nil {
+					require.Len(t, res.Warnings, 1)
+					assert.Contains(t, res.Warnings[0], reasonStorageSizeRequired)
+				} else {
+					assert.Empty(t, res.Warnings)
+				}
 				return
 			}
 			require.Len(t, res.Errors, 1)

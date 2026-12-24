@@ -475,6 +475,10 @@ func SyncPXC(c *controller.Context) error {
 			return err
 		}
 		pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage] = size
+		// The runtime's Context offers no event recorder, so this is logged;
+		// Validate's StorageSizeRequired warning becomes the Event.
+		log.FromContext(c.Context()).Info(storageSizeRequiredMessage(size.String()),
+			"reason", reasonStorageSizeRequired, "size", size.String())
 	}
 	backOffRejectedResize(live, pxc)
 
