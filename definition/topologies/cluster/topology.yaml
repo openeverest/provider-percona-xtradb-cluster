@@ -9,7 +9,8 @@ config:
     # never picks capacity: an Instance sets its own resources and storage
     # size, which clients copy from the default preset (pxc-cluster, in the
     # chart's values.yaml). The uiSchema capacity defaultValues below are
-    # pre-fills equal to that preset. TestDefaultSourcesAgree checks all of it.
+    # pre-fills equal to that preset, and the form requires no resources
+    # field. TestDefaultSourcesAgree checks all of it.
     #
     # How each core-typed group reads when unset or {}, for both components:
     #   - resources: no requests or limits; {} is the same. Set engine
@@ -106,22 +107,25 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "CPU"
+                helperText: "Leave empty for no limits."
                 defaultValue: 1
                 step: 1
               validation:
                 min: 0.6
-                required: true
             memory:
               path: spec.components.engine.resources.limits.memory
               uiType: quantity
               fieldParams:
                 label: "Memory"
+                helperText: "Leave empty for no limits."
                 defaultValue: 3
                 step: 0.1
                 unit: "Gi"
               validation:
                 min: 0.512
-                required: true
+                celExpressions:
+                  - celExpr: "!has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)"
+                    message: "Set a memory limit too: a CPU limit alone isn't accepted"
             disk:
               path: spec.components.engine.storage.size
               uiType: quantity
@@ -177,6 +181,7 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "CPU"
+                helperText: "Leave empty for no limits."
                 defaultValue: 0.2
                 step: 0.1
               validation:
@@ -186,6 +191,7 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "Memory"
+                helperText: "Leave empty for no limits."
                 # In Mi, so the default is exactly HAProxy's 200Mi.
                 defaultValue: 200
                 step: 50
