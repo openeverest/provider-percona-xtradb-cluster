@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"strings"
 	"time"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
@@ -247,6 +248,18 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 		}, nil
 	}
 
+	problem, err := restoreBufferPoolProblem(c, restore)
+	if err != nil {
+		return controller.RestoreExecutionStatus{}, err
+	}
+	if problem != "" {
+		return controller.RestoreExecutionStatus{
+			State:              backupv1alpha1.RestoreStateFailed,
+			Message:            problem,
+			OperatorRestoreRef: opRef,
+		}, nil
+	}
+
 	opBackupName, backupSource, desiredPITR, pending, err := resolveRestoreSource(c, restore, opRef)
 	if err != nil {
 		return controller.RestoreExecutionStatus{}, err
@@ -325,6 +338,60 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 	}
 
 	return out, nil
+}
+
+// restoreBufferPoolRefused opens the message of a Restore that
+// restoreBufferPoolProblem failed, which is how a later call recognises its
+// own verdict.
+const restoreBufferPoolRefused = "Not started: the cluster's innodb_buffer_pool_size"
+
+// restoreBufferPoolProblem returns why the restore must not start, or "":
+// the cluster it restores into has an innodb_buffer_pool_size that does not
+// fit its memory limit. Validate refuses that configuration on a new
+// Instance, but keeps it on one that adopts a cluster already running with
+// it (see validateEngineConfiguration). The operator's restore runs a
+// prepare job with the cluster's own configuration and memory limit, and
+// that job allocates the buffer pool upfront: it would be OOMKilled on every
+// attempt, the restore would fail anyway, and the operator would leave the
+// cluster paused (see reasonPausedAfterFailedRestore). Failing the Restore
+// before handing it to the operator leaves the cluster running instead.
+//
+// Only a restore not yet handed to the operator is checked: one already
+// running is the operator's to finish. The verdict sticks once given, so a
+// Restore failed for this never starts later, after a fix, by surprise.
+func restoreBufferPoolProblem(c *controller.Context, restore *backupv1alpha1.Restore) (string, error) {
+	opRestore := &pxcv1.PerconaXtraDBClusterRestore{}
+	err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: restore.Namespace, Name: restore.Name}, opRestore)
+	if err == nil {
+		return "", nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return "", fmt.Errorf("get PerconaXtraDBClusterRestore %q: %w", restore.Name, err)
+	}
+	if restore.Status.State == backupv1alpha1.RestoreStateFailed && strings.HasPrefix(restore.Status.Message, restoreBufferPoolRefused) {
+		return restore.Status.Message, nil
+	}
+
+	pxc := &pxcv1.PerconaXtraDBCluster{}
+	if err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: restore.Namespace, Name: restore.Spec.InstanceRef.Name}, pxc); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("get PerconaXtraDBCluster %q: %w", restore.Spec.InstanceRef.Name, err)
+	}
+	if pxc.Spec.PXC == nil || pxc.Spec.PXC.PodSpec == nil {
+		return "", nil
+	}
+	size, mem, tooBig := validateBufferPoolSize(pxc.Spec.PXC.Configuration, &pxc.Spec.PXC.Resources)
+	if !tooBig {
+		return "", nil
+	}
+	return fmt.Sprintf(
+		restoreBufferPoolRefused+" (%s) does not fit its memory limit (%s), "+
+			"and the restore's prepare job allocates the buffer pool upfront, so it would be OOMKilled and leave the cluster paused. "+
+			"Lower innodb_buffer_pool_size in the engine's configuration or raise its memory limit, then create a new Restore.",
+		size.String(), mem.String(),
+	), nil
 }
 
 // resolveRestoreSource translates the Restore's data source into the operator

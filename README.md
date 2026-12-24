@@ -266,7 +266,7 @@ The technology-specific knobs worth knowing about:
 
 | Parameter | Applies to | Purpose |
 |---|---|---|
-| `configuration` | `engine` | Raw `my.cnf` configuration passed to the operator. Rejected if it sets `innodb_buffer_pool_size` bigger than the engine's own memory limit (or request, absent a limit): the cluster itself can run like that, since InnoDB only grows into the buffer pool lazily, but a restore's prepare job allocates it upfront and gets OOMKilled by it. |
+| `configuration` | `engine` | Raw `my.cnf` configuration passed to the operator. Rejected if it sets `innodb_buffer_pool_size` bigger than the engine's own memory limit (or request, absent a limit): the cluster itself can run like that, since InnoDB only grows into the buffer pool lazily, but a restore's prepare job allocates it upfront and gets OOMKilled by it. The one exception is a cluster that already runs like that, such as one adopted from OpenEverest v1, whose preset pairs a 1.3Gi buffer pool with every memory limit below 8Gi: when the `PerconaXtraDBCluster` of the Instance's name already has a buffer pool at least as big under a memory limit no bigger, the Instance is admitted with a warning (also recorded as a `ValidationWarning` Event on it), and every restore into the cluster fails before it starts, leaving the cluster running, until the buffer pool is lowered or the memory limit raised. A bigger buffer pool or a smaller memory limit than the cluster runs is still rejected. |
 | `tls` | instance-wide (`spec.parameters.tls`) | TLS mode and certificate source — see [TLS](#tls) |
 
 ### Monitoring

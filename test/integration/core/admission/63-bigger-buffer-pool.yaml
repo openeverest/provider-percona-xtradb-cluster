@@ -1,0 +1,24 @@
+# 61-adopting-instance.yaml with a buffer pool bigger than the cluster runs.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-bufferpool
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  components:
+    engine:
+      type: pxc
+      replicas: 1
+      parameters:
+        configuration: |
+          [mysqld]
+          innodb_buffer_pool_size = 2G
+      resources:
+        limits:
+          memory: 1G
+      storage:
+        size: 25Gi
+    proxy:
+      type: haproxy
+      replicas: 1

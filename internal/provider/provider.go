@@ -726,9 +726,10 @@ func CleanupPXC(c *controller.Context) error {
 type PXCProvider struct {
 	controller.BaseProvider
 	// client is injected separately from BaseProvider (see SetClient)
-	// because BackupImporter.ImportBackups is called directly by the
-	// reconciler, outside any Context, so it has no other way to read a
-	// BackupStorage's credentials.
+	// because BackupImporter.ImportBackups and Validate are called by the
+	// runtime outside any Context: ImportBackups has no other way to read
+	// a BackupStorage's credentials, nor Validate the PerconaXtraDBCluster
+	// an Instance adopts (see validateEngineConfiguration).
 	client client.Client
 }
 

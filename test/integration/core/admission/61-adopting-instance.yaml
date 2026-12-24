@@ -1,0 +1,25 @@
+# The Instance that adopts 60-running-cluster.yaml unchanged, as the v1 to
+# v2 migration converts it.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-bufferpool
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  components:
+    engine:
+      type: pxc
+      replicas: 1
+      parameters:
+        configuration: |
+          [mysqld]
+          innodb_buffer_pool_size = 1398838681
+      resources:
+        limits:
+          memory: 1G
+      storage:
+        size: 25Gi
+    proxy:
+      type: haproxy
+      replicas: 1

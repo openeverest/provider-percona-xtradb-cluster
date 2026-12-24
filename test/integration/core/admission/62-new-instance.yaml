@@ -1,0 +1,24 @@
+# The same configuration on an Instance that adopts no cluster.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-bufferpool-new
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  components:
+    engine:
+      type: pxc
+      replicas: 1
+      parameters:
+        configuration: |
+          [mysqld]
+          innodb_buffer_pool_size = 1398838681
+      resources:
+        limits:
+          memory: 1G
+      storage:
+        size: 25Gi
+    proxy:
+      type: haproxy
+      replicas: 1
