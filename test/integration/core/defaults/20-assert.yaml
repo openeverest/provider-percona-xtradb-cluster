@@ -11,7 +11,7 @@ spec:
       persistentVolumeClaim:
         resources:
           requests:
-            storage: 25Gi
+            storage: 10Gi
     affinity:
       antiAffinityTopologyKey: none
     (topologySpreadConstraints == null): true

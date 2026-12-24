@@ -17,6 +17,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"maps"
 	"testing"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
@@ -60,6 +61,13 @@ func statusContext(t *testing.T, spec corev1alpha1.InstanceSpec, objs ...client.
 	require.NoError(t, appsv1.AddToScheme(scheme))
 	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
 
+	// The size every cluster fixture provisions: an Instance without one
+	// is a legacy Instance, which TestStatusLegacyWithoutSize covers.
+	if engine, ok := spec.Components[common.ComponentEngine]; ok && engine.Storage == nil {
+		engine.Storage = &corev1alpha1.Storage{Size: resource.MustParse("20Gi")}
+		spec.Components = maps.Clone(spec.Components)
+		spec.Components[common.ComponentEngine] = engine
+	}
 	in := &corev1alpha1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: statusTestName, Namespace: statusTestNamespace},
 		Spec:       spec,
@@ -1059,4 +1067,24 @@ func TestStatusDesiredReplicas(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestStatusLegacyWithoutSize checks that a legacy Instance without an engine
+// storage size is asked for the size its volumes keep, and stays available.
+func TestStatusLegacyWithoutSize(t *testing.T) {
+	t.Parallel()
+
+	cluster := readyCluster()
+	spec := corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+		common.ComponentEngine: {Storage: &corev1alpha1.Storage{}},
+		common.ComponentProxy:  {},
+	}}
+	got, err := StatusPXC(statusContext(t, spec, cluster, rolledOut("pxc"), haproxySet()))
+	require.NoError(t, err)
+
+	require.Len(t, got.Problems, 1, "problems: %v", got.Problems)
+	assert.Equal(t, reasonStorageSizeRequired, got.Problems[0].Reason)
+	assert.False(t, got.Problems[0].Terminal)
+	assert.Contains(t, got.Problems[0].Message, "Set spec.components.engine.storage.size to 20Gi")
+	assert.Equal(t, controller.Available, got.Available)
 }

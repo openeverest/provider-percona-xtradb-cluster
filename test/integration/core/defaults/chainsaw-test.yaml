@@ -5,12 +5,12 @@ metadata:
   name: core-defaults
 spec:
   description: |
-    The values Sync uses for unset fields (spec 015, §4.13): a minimal
-    Instance gets the GA values, and an Instance that sets resources: {} and
-    storage: {} and schedulingPolicy: {} gets no requests or limits, no
-    affinity, and the default storage size. A ProxySQL proxy without
-    resources is rejected, since the default is HAProxy's; one with
-    resources: {} is accepted.
+    What Sync does with unset fields (spec 015): a minimal Instance gets the
+    shape defaults (3 nodes, 3 HAProxy pods, the provider's placement) and no
+    requests or limits; resources: {} is the same as unset, and
+    schedulingPolicy: {} means no affinity. An Instance without an engine
+    storage size is rejected, as is a ProxySQL proxy with HAProxy's memory;
+    one without resources is accepted.
     The Percona operator is scaled to 0, so only the PerconaXtraDBCluster the
     provider renders is checked, matching other integration suites.
   catch:
@@ -32,7 +32,7 @@ spec:
         - assert:
             file: 00-assert.yaml
 
-    - name: minimal-instance-gets-ga-values
+    - name: minimal-instance-gets-shape-defaults
       try:
         - apply:
             file: 10-create-minimal.yaml
@@ -46,16 +46,21 @@ spec:
         - assert:
             file: 20-assert.yaml
 
-    - name: proxysql-requires-resources
+    - name: admission-rejections
       try:
         - script:
-            content: kubectl apply --dry-run=server -n $NAMESPACE -f 30-proxysql-without-resources.yaml
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 30-no-storage-size.yaml
             check:
               ($error != null): true
-              (contains($stderr, 'spec.components[proxy].resources')): true
-              (contains($stderr, 'sized for HAProxy')): true
+              (contains($stderr, 'spec.components[engine].storage.size')): true
         - script:
-            content: kubectl apply --dry-run=server -n $NAMESPACE -f 31-proxysql-unbounded.yaml
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 31-proxysql-haproxy-sized.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[proxy].resources.limits[memory]')): true
+              (contains($stderr, 'ProxySQL needs at least 1G')): true
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 32-proxysql-unbounded.yaml
             check:
               ($error == null): true
 

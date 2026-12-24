@@ -16,6 +16,7 @@ package provider
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -23,7 +24,6 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"sigs.k8s.io/yaml"
 
@@ -52,23 +52,73 @@ func loadTopologySource(t *testing.T) topologySource {
 	return src
 }
 
-// goDefaults returns, by Instance path, the value Sync uses when the path is
-// unset.
-func goDefaults() map[string]string {
-	engine := defaultEngineResources()
-	proxy := defaultProxyResources()
+// chartValues is the provider chart's values file, which ships the presets.
+const chartValues = "../../charts/provider-percona-xtradb-cluster/values.yaml"
+
+type chartPreset struct {
+	Name    string                                 `json:"name"`
+	Enabled bool                                   `json:"enabled"`
+	Default bool                                   `json:"default"`
+	Spec    corev1alpha1.ClusterInstancePresetSpec `json:"spec"`
+}
+
+// defaultPreset returns the preset the chart labels as the default for the
+// cluster topology, checking that there is exactly one.
+func defaultPreset(t *testing.T) corev1alpha1.ClusterInstancePresetSpec {
+	t.Helper()
+	raw, err := os.ReadFile(chartValues)
+	require.NoError(t, err)
+	var values struct {
+		Presets []chartPreset `json:"presets"`
+	}
+	require.NoError(t, yaml.Unmarshal(raw, &values))
+
+	var found []corev1alpha1.ClusterInstancePresetSpec
+	for _, p := range values.Presets {
+		if p.Enabled && p.Default && p.Spec.Topology != nil && p.Spec.Topology.Type == "cluster" {
+			found = append(found, p.Spec)
+		}
+	}
+	require.Len(t, found, 1, "exactly one default preset for the cluster topology")
+	return found[0]
+}
+
+// shapeDefaults returns, by Instance path, the value Sync uses when the path
+// is unset: shape, documented constants and documented absences only, never
+// capacity.
+func shapeDefaults() map[string]string {
 	return map[string]string{
-		"spec.components.engine.replicas":               fmt.Sprint(defaultEngineReplicas),
-		"spec.components.engine.resources.limits.cpu":    engine.Limits.Cpu().String(),
-		"spec.components.engine.resources.limits.memory": engine.Limits.Memory().String(),
-		"spec.components.engine.storage.size":            defaultEngineStorageSize,
-		"spec.components.proxy.type":                     defaultProxyType,
-		"spec.components.proxy.replicas":                 fmt.Sprint(defaultProxyReplicas),
-		"spec.components.proxy.resources.limits.cpu":     proxy.Limits.Cpu().String(),
-		"spec.components.proxy.resources.limits.memory":  proxy.Limits.Memory().String(),
-		"spec.components.proxy.storage.size":             defaultProxySQLStorageSize,
+		"spec.components.engine.replicas":    fmt.Sprint(defaultEngineReplicas),
+		"spec.components.proxy.type":         defaultProxyType,
+		"spec.components.proxy.replicas":     fmt.Sprint(defaultProxyReplicas),
+		"spec.components.proxy.storage.size": defaultProxySQLStorageSize,
 		// Unset deletes the volumes with the Instance; see deletesVolumes.
 		"spec.components.engine.parameters.storageReclaimPolicy": common.StorageReclaimPolicyDelete,
+	}
+}
+
+// presetValues returns, by Instance path, the capacity and shape the default
+// preset writes into a new Instance.
+func presetValues(t *testing.T, preset corev1alpha1.ClusterInstancePresetSpec) map[string]string {
+	t.Helper()
+	engine := preset.Components[common.ComponentEngine]
+	proxy := preset.Components[common.ComponentProxy]
+	require.NotNil(t, engine.Resources)
+	require.NotNil(t, engine.Storage)
+	require.NotNil(t, proxy.Resources)
+	require.NotNil(t, engine.Replicas)
+	require.NotNil(t, proxy.Replicas)
+	assert.Empty(t, engine.Resources.Requests, "the preset sets limits only")
+	assert.Empty(t, proxy.Resources.Requests, "the preset sets limits only")
+	return map[string]string{
+		"spec.components.engine.replicas":                fmt.Sprint(*engine.Replicas),
+		"spec.components.engine.resources.limits.cpu":    engine.Resources.Limits.Cpu().String(),
+		"spec.components.engine.resources.limits.memory": engine.Resources.Limits.Memory().String(),
+		"spec.components.engine.storage.size":            engine.Storage.Size.String(),
+		"spec.components.proxy.type":                     proxy.Type,
+		"spec.components.proxy.replicas":                 fmt.Sprint(*proxy.Replicas),
+		"spec.components.proxy.resources.limits.cpu":     proxy.Resources.Limits.Cpu().String(),
+		"spec.components.proxy.resources.limits.memory":  proxy.Resources.Limits.Memory().String(),
 	}
 }
 
@@ -111,62 +161,59 @@ func sameValue(a, b string) bool {
 	return a == b
 }
 
-// TestDefaultSourcesAgree checks that the three places a default is written
-// carry one value per field (spec 015, §4.13): the Go fallback, the uiSchema
-// defaultValue and the topology's defaults: block.
+// TestDefaultSourcesAgree checks that a value written in several places
+// agrees (spec 015, round 8): the Go shape defaults with the defaults: blocks
+// and uiSchema, and the uiSchema capacity pre-fills with the default preset.
 func TestDefaultSourcesAgree(t *testing.T) {
 	t.Parallel()
 	src := loadTopologySource(t)
-	want := goDefaults()
+	shape := shapeDefaults()
+	preset := presetValues(t, defaultPreset(t))
+
+	t.Run("preset shape matches the Go shape defaults", func(t *testing.T) {
+		t.Parallel()
+		for _, path := range []string{"spec.components.engine.replicas", "spec.components.proxy.type", "spec.components.proxy.replicas"} {
+			assert.Equal(t, shape[path], preset[path], path)
+		}
+	})
 
 	t.Run("uiSchema defaultValues", func(t *testing.T) {
 		t.Parallel()
 		got := map[string]string{}
 		uiDefaults(t, src.UI, got)
+		want := map[string]string{}
+		maps.Copy(want, preset)
+		maps.Copy(want, shape)
 		for path, value := range want {
 			ui, ok := got[path]
 			if assert.True(t, ok, "%s has no uiSchema defaultValue", path) {
-				assert.True(t, sameValue(value, ui), "%s: Go %s, uiSchema %s", path, value, ui)
+				assert.True(t, sameValue(value, ui), "%s: want %s, uiSchema %s", path, value, ui)
 			}
 		}
 		for path := range got {
-			assert.NotContains(t, path, ".resources.requests.", "defaults are limits only: %s", path)
+			assert.NotContains(t, path, ".resources.requests.", "pre-fills are limits only: %s", path)
 			if strings.HasPrefix(path, "spec.components.") && !strings.HasSuffix(path, ".serviceType") {
 				_, ok := want[path]
-				assert.True(t, ok, "%s has a uiSchema defaultValue but no Go fallback", path)
+				assert.True(t, ok, "%s has a uiSchema defaultValue but neither a Go default nor a preset value", path)
 			}
 		}
 	})
 
-	t.Run("defaults blocks", func(t *testing.T) {
+	t.Run("defaults blocks carry shape only", func(t *testing.T) {
 		t.Parallel()
 		for _, name := range []string{common.ComponentEngine, common.ComponentProxy} {
 			defaults := src.Config.Components[name].Defaults
 			prefix := "spec.components." + name + "."
 
-			if typ, ok := want[prefix+"type"]; ok {
+			if typ, ok := shape[prefix+"type"]; ok {
 				assert.Equal(t, typ, defaults.Type, "%s type", name)
 			}
 			if assert.NotNil(t, defaults.Replicas, "%s replicas", name) {
-				assert.Equal(t, want[prefix+"replicas"], fmt.Sprint(*defaults.Replicas), "%s replicas", name)
+				assert.Equal(t, shape[prefix+"replicas"], fmt.Sprint(*defaults.Replicas), "%s replicas", name)
 			}
-			if assert.NotNil(t, defaults.Resources, "%s resources", name) {
-				assert.Empty(t, defaults.Resources.Requests, "%s: defaults are limits only", name)
-				assert.Len(t, defaults.Resources.Limits, 2, "%s limits", name)
-				for res, path := range map[corev1.ResourceName]string{
-					corev1.ResourceCPU:    prefix + "resources.limits.cpu",
-					corev1.ResourceMemory: prefix + "resources.limits.memory",
-				} {
-					limit := defaults.Resources.Limits[res]
-					assert.True(t, sameValue(want[path], limit.String()), "%s: Go %s, defaults: %s", path, want[path], limit.String())
-				}
-			}
-			if assert.NotNil(t, defaults.Storage, "%s storage", name) {
-				assert.True(t, sameValue(want[prefix+"storage.size"], defaults.Storage.Size.String()),
-					"%s storage.size: Go %s, defaults: %s", name, want[prefix+"storage.size"], defaults.Storage.Size.String())
-				assert.Nil(t, defaults.Storage.StorageClass, "%s: storageClass is never defaulted", name)
-			}
-			assert.Nil(t, defaults.SchedulingPolicy, "%s: the default schedulingPolicy is not declared yet", name)
+			assert.Nil(t, defaults.Resources, "%s: capacity is never defaulted", name)
+			assert.Nil(t, defaults.Storage, "%s: capacity is never defaulted", name)
+			assert.Nil(t, defaults.SchedulingPolicy, "%s: the placement is not declared yet", name)
 		}
 	})
 }

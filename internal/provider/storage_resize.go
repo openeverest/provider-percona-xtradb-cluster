@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math"
 
+	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	appsv1 "k8s.io/api/apps/v1"
@@ -124,10 +125,14 @@ func validateEngineStorageShrink(c *controller.Context) (field.ErrorList, error)
 		return nil, err
 	}
 
-	pod := defaultSpec().PXC.PodSpec
-	applyEngineSizing(pod, c.Instance().Spec.Components[common.ComponentEngine])
-	want, ok := engineStorageRequest(pod)
-	if rounded := roundUpGiB(want); !ok || rounded.Cmp(provisioned) >= 0 {
+	engine := c.Instance().Spec.Components[common.ComponentEngine]
+	if !hasEngineStorageSize(engine) {
+		// A legacy Instance keeps its provisioned size; see
+		// legacyEngineStorage.
+		return nil, nil
+	}
+	want := engine.Storage.Size
+	if rounded := roundUpGiB(want); rounded.Cmp(provisioned) >= 0 {
 		return nil, nil
 	}
 
@@ -171,4 +176,63 @@ func roundUpGiB(q resource.Quantity) resource.Quantity {
 	const gib = int64(1) << 30
 	n := int64(math.Ceil(float64(q.Value()) / float64(gib)))
 	return *resource.NewQuantity(n*gib, resource.BinarySI)
+}
+
+// hasEngineStorageSize reports whether the engine sets its storage size.
+func hasEngineStorageSize(engine corev1alpha1.ComponentSpec) bool {
+	return engine.Storage != nil && !engine.Storage.Size.IsZero()
+}
+
+// legacyEngineStorage returns the volume size for an Instance that sets no
+// engine storage size, which only an Instance created before the size was
+// required can do: the size its volumes already have, so that nothing is
+// resized. That is the provisioned size when the cluster exists, else what
+// the PerconaXtraDBCluster asks for, else the old fallback. The Instance
+// reports StorageSizeRequired until its owner writes the size (see Validate).
+//
+// LEGACY: remove with legacyEngineStorageSize once Release.minUpgradableFrom
+// passes the last release built before v2.0.0.
+func legacyEngineStorage(c *controller.Context, live *pxcv1.PerconaXtraDBCluster) (resource.Quantity, error) {
+	if live != nil {
+		provisioned, ok, err := provisionedEngineStorage(c, live)
+		if err != nil {
+			return resource.Quantity{}, err
+		}
+		if ok {
+			return provisioned, nil
+		}
+		if live.Spec.PXC != nil {
+			if size, ok := engineStorageRequest(live.Spec.PXC.PodSpec); ok {
+				return size, nil
+			}
+		}
+	}
+	return resource.MustParse(legacyEngineStorageSize), nil
+}
+
+// reasonStorageSizeRequired is the problem of a legacy Instance without an
+// engine storage size; see legacyEngineStorage.
+const reasonStorageSizeRequired = "StorageSizeRequired"
+
+// storageSizeRequiredProblem asks the owner of a legacy Instance to write the
+// engine storage size, naming the size its volumes keep. It is not terminal:
+// the database keeps running, and writing the size clears it.
+//
+// LEGACY: remove with legacyEngineStorage.
+func storageSizeRequiredProblem(
+	pxc *pxcv1.PerconaXtraDBCluster,
+	engine corev1alpha1.ComponentSpec,
+	status controller.Status,
+) controller.Status {
+	if hasEngineStorageSize(engine) || pxc.Spec.PXC == nil {
+		return status
+	}
+	size, ok := engineStorageRequest(pxc.Spec.PXC.PodSpec)
+	if !ok {
+		return status
+	}
+	return status.WithProblem(reasonStorageSizeRequired, fmt.Sprintf(
+		"spec.components.engine.storage.size is unset: this Instance was created before the size was required, "+
+			"so the PXC volumes keep %s and are never resized. Set spec.components.engine.storage.size to %s.",
+		size.String(), size.String()))
 }

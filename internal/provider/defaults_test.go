@@ -28,40 +28,30 @@ import (
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 )
 
-// resources returns limits of cpu and memory with no requests, parsed
-// independently of the code under test.
-func resources(cpu, memory string) corev1.ResourceRequirements {
-	return corev1.ResourceRequirements{Limits: corev1.ResourceList{
-		corev1.ResourceCPU:    resource.MustParse(cpu),
-		corev1.ResourceMemory: resource.MustParse(memory),
-	}}
-}
-
-// TestGAValues pins the values Sync uses for unset fields. They are frozen from
-// this provider's first release built for v2.0.0 until the release that
-// declares them as Provider defaults (spec 015, §4.13).
+// TestShapeDefaults pins the values Sync uses for unset shape fields. They
+// are frozen from this provider's first release built for v2.0.0.
 // TestDefaultSourcesAgree checks that topology.yaml carries the same ones.
-func TestGAValues(t *testing.T) {
+func TestShapeDefaults(t *testing.T) {
 	t.Parallel()
 
 	spec := defaultSpec()
 	assert.Equal(t, int32(3), spec.PXC.Size, "engine replicas")
 	assert.Equal(t, int32(3), spec.HAProxy.Size, "proxy replicas")
-	assert.Equal(t, resource.MustParse("25Gi"),
-		spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage], "engine storage")
+	assert.Empty(t, spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests, "no default engine size")
+	assert.Empty(t, spec.PXC.Resources, "no default engine resources")
 
 	assert.Equal(t, int32(3), defaultEngineReplicas)
 	assert.Equal(t, int32(3), defaultProxyReplicas)
-	assert.Equal(t, resources("1", "3Gi"), defaultEngineResources())
 	assert.Equal(t, common.ProxyTypeHAProxy, defaultProxyType)
-	assert.Equal(t, resources("200m", "200Mi"), defaultProxyResources(), "the same whatever the proxy type")
 	assert.Equal(t, "2Gi", defaultProxySQLStorageSize)
+	assert.Equal(t, "6Gi", legacyEngineStorageSize, "the pre-GA fallback legacy Instances keep")
 }
 
 func TestApplyEngineSizing(t *testing.T) {
 	t.Parallel()
 
 	gp3 := "gp3"
+	limits8Gi := &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")}}
 	tests := []struct {
 		name          string
 		engine        corev1alpha1.ComponentSpec
@@ -70,47 +60,41 @@ func TestApplyEngineSizing(t *testing.T) {
 		wantClass     *string
 	}{
 		{
-			name:          "unset resources and storage get the defaults",
-			wantResources: resources("1", "3Gi"),
-			wantSize:      "25Gi",
+			name:     "unset resources mean no requests or limits",
+			engine:   corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{Size: resource.MustParse("25Gi")}},
+			wantSize: "25Gi",
 		},
 		{
-			// resources is defaultable: {} is a value, "no limits", that the
-			// default never overrides.
-			name:          "empty resources means no requests or limits",
-			engine:        corev1alpha1.ComponentSpec{Resources: &corev1.ResourceRequirements{}},
-			wantResources: corev1.ResourceRequirements{},
-			wantSize:      "25Gi",
-		},
-		{
-			name: "set resources are used verbatim",
-			engine: corev1alpha1.ComponentSpec{Resources: &corev1.ResourceRequirements{
-				Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
-			}},
-			wantResources: corev1.ResourceRequirements{
-				Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")},
+			name: "empty resources are the same as unset",
+			engine: corev1alpha1.ComponentSpec{
+				Resources: &corev1.ResourceRequirements{},
+				Storage:   &corev1alpha1.Storage{Size: resource.MustParse("25Gi")},
 			},
 			wantSize: "25Gi",
 		},
 		{
-			// storage is defaulted per leaf: {} still gets the default size.
-			name:          "empty storage gets the default size",
-			engine:        corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{}},
-			wantResources: resources("1", "3Gi"),
-			wantSize:      "25Gi",
-		},
-		{
-			name:          "storage with only a class gets the default size",
-			engine:        corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{StorageClass: &gp3}},
-			wantResources: resources("1", "3Gi"),
-			wantSize:      "25Gi",
-			wantClass:     &gp3,
-		},
-		{
-			name:          "set storage size is used",
-			engine:        corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{Size: resource.MustParse("100Gi")}},
-			wantResources: resources("1", "3Gi"),
+			name: "set resources are used verbatim",
+			engine: corev1alpha1.ComponentSpec{
+				Resources: limits8Gi,
+				Storage:   &corev1alpha1.Storage{Size: resource.MustParse("100Gi")},
+			},
+			wantResources: *limits8Gi,
 			wantSize:      "100Gi",
+		},
+		{
+			name: "the storage class is used",
+			engine: corev1alpha1.ComponentSpec{
+				Storage: &corev1alpha1.Storage{Size: resource.MustParse("25Gi"), StorageClass: &gp3},
+			},
+			wantSize:  "25Gi",
+			wantClass: &gp3,
+		},
+		{
+			// Only a legacy Instance has no size; Sync fills it from the
+			// current volumes (legacyEngineStorage).
+			name:      "no size is left for the legacy path",
+			engine:    corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{StorageClass: &gp3}},
+			wantClass: &gp3,
 		},
 	}
 
@@ -124,7 +108,12 @@ func TestApplyEngineSizing(t *testing.T) {
 			require.NotNil(t, pod.VolumeSpec)
 			require.NotNil(t, pod.VolumeSpec.PersistentVolumeClaim)
 			pvc := pod.VolumeSpec.PersistentVolumeClaim
-			assert.Equal(t, resource.MustParse(tt.wantSize), pvc.Resources.Requests[corev1.ResourceStorage])
+			size, ok := pvc.Resources.Requests[corev1.ResourceStorage]
+			if tt.wantSize == "" {
+				assert.False(t, ok, "no size")
+			} else {
+				assert.Equal(t, resource.MustParse(tt.wantSize), size)
+			}
 			assert.Equal(t, tt.wantClass, pvc.StorageClassName)
 		})
 	}
@@ -146,13 +135,9 @@ func TestProxyResources(t *testing.T) {
 		set  *corev1.ResourceRequirements
 		want corev1.ResourceRequirements
 	}{
+		{name: "unset means no requests or limits"},
 		{
-			name: "unset falls back to the default",
-			want: resources("200m", "200Mi"),
-		},
-		{
-			// resources is defaultable: {} means no requests or limits.
-			name: "empty resources means no requests or limits",
+			name: "empty resources are the same as unset",
 			set:  &corev1.ResourceRequirements{},
 			want: corev1.ResourceRequirements{},
 		},
@@ -178,13 +163,14 @@ func TestProxyResources(t *testing.T) {
 	}
 }
 
-// TestDefaultEngineSizing pins what the default engine resources size: the
-// "small" my.cnf, as in v1, and the smallest PMM client.
-func TestDefaultEngineSizing(t *testing.T) {
+// TestUnsizedEngineConfiguration pins what an engine without resources gets,
+// as before the provider stopped defaulting them: the "tiny" my.cnf (no
+// memory limit to size it from) and the smallest PMM client.
+func TestUnsizedEngineConfiguration(t *testing.T) {
 	t.Parallel()
 
 	res := engineResources(corev1alpha1.ComponentSpec{})
-	assert.Equal(t, pxcConfigSizeSmall, defaultConfigurationForEngine(defaultEngineReplicas, &res))
+	assert.Equal(t, pxcConfigSizeTiny, defaultConfigurationForEngine(defaultEngineReplicas, &res))
 
 	pmm, err := pmmResources(&res, nil)
 	require.NoError(t, err)

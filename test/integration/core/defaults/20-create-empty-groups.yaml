@@ -1,6 +1,6 @@
-# resources and schedulingPolicy are defaultable: {} means none, and the
-# default never overrides it. storage is defaulted per leaf: {} gets the
-# default size.
+# resources: {} is the same as unset, no requests or limits; and
+# schedulingPolicy: {} means no affinity and no spread constraints, where
+# unset gets the provider's placement.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:
@@ -11,7 +11,8 @@ spec:
   components:
     engine:
       resources: {}
-      storage: {}
+      storage:
+        size: 10Gi
       schedulingPolicy: {}
     proxy:
       resources: {}

@@ -456,7 +456,7 @@ spec:
                   validation:
                     celExpressions:
                       - celExpr: '!has(spec.components.proxy.type) || spec.components.proxy.type != ''proxysql'' || !has(spec.components.proxy.resources.limits.memory) || spec.components.proxy.resources.limits.memory >= 953.67431640625'
-                        message: 'ProxySQL needs at least 1G (954Mi) of memory: the default is sized for HAProxy'
+                        message: 'ProxySQL needs at least 1G (954Mi) of memory: the pre-filled size is HAProxy''s'
                     min: 100
               groupType: line
               uiType: group

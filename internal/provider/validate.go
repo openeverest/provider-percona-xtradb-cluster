@@ -50,6 +50,11 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 		errs = append(errs, validateEngineResources(engine.Resources, enginePath.Child("resources"))...)
 		errs = append(errs, validateEngineConfiguration(engine, enginePath)...)
 		errs = append(errs, validateStorageReclaimPolicy(engine, enginePath)...)
+		if !hasEngineStorageSize(engine) && !legacyWithoutSize(in) {
+			errs = append(errs, field.Required(enginePath.Child("storage", "size"),
+				"set the size of the PXC volumes, for example 25Gi: there is no default, since it "+
+					"depends on your data. The default preset (pxc-cluster) carries one"))
+		}
 	}
 
 	proxyPath := componentsPath.Key(common.ComponentProxy)
@@ -93,6 +98,27 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 	return controller.ValidationResult{Errors: errs}
 }
 
+// legacyWithoutSize reports whether an Instance without an engine storage
+// size may keep going without one: an Instance created before the size was
+// required (spec 015, E6). Rejecting it at reconcile would stop reconciling a
+// running database, so instead Sync keeps its volumes at the size they have
+// (legacyEngineStorage) and Status reports StorageSizeRequired.
+//
+// The runtime calls Validate with no old Instance both at create and at
+// reconcile; only a stored Instance has a resourceVersion. At an update, the
+// size may stay unset only if the stored Instance lacked it already: an
+// update that removes it is rejected, so a legacy Instance only ever loses
+// the exemption.
+//
+// LEGACY: remove with legacyEngineStorageSize once Release.minUpgradableFrom
+// passes this provider's last release built before v2.0.0.
+func legacyWithoutSize(in controller.ValidationInput) bool {
+	if in.Old == nil {
+		return in.Instance.ResourceVersion != ""
+	}
+	return !hasEngineStorageSize(in.Old.Spec.Components[common.ComponentEngine])
+}
+
 var _ controller.ReferenceValidator = (*PXCProvider)(nil)
 
 // ValidateReferences checks the rules that read other objects: the TLS
@@ -127,26 +153,24 @@ func (p *PXCProvider) ValidateReferences(c *controller.Context) (field.ErrorList
 	return errs, nil
 }
 
-// proxySQLMinMemory is the least memory a ProxySQL pod may have: v1's 1G
-// (decimal). The proxy's resources default is HAProxy's 200Mi, too small for
-// ProxySQL, so a ProxySQL proxy must set its own.
+// proxySQLMinMemory is the least memory a ProxySQL pod may have when its
+// memory is bounded at all: v1's 1G (decimal). It catches HAProxy's sizing,
+// such as the default preset's 200Mi, carried over to ProxySQL.
 var proxySQLMinMemory = resource.MustParse("1G")
 
 // validateEngineResources checks the engine's resources when the Instance
-// sets any. resources is replaced as a whole, never merged with the default,
-// so resources that set only requests or a CPU limit would leave the PXC
-// nodes without a memory limit.
+// sets any: resources that set only requests or a CPU limit would leave the
+// PXC nodes without a memory limit, most likely by mistake.
 func validateEngineResources(resources *corev1.ResourceRequirements, path *field.Path) field.ErrorList {
 	if resources == nil || len(resources.Limits)+len(resources.Requests) == 0 {
-		// Unset gets the default limits; {} means none, on purpose.
+		// Unset and {} both mean no requests or limits.
 		return nil
 	}
 	errs := validateRequestsWithinLimits(resources, path)
 	if _, ok := resources.Limits[corev1.ResourceMemory]; !ok {
 		errs = append(errs, field.Required(path.Child("limits").Key(string(corev1.ResourceMemory)),
-			"set a memory limit for the PXC nodes: resources replaces the default as a whole, "+
-				"so without one the nodes run with no memory limit. Leave resources unset for the "+
-				"default ("+defaultEngineCPU+" CPU, "+defaultEngineMemory+"), or set {} for no limits at all"))
+			"set a memory limit for the PXC nodes: with resources set but no memory limit, the nodes run "+
+				"with unbounded memory, which is rarely meant. Leave resources unset, or set {}, for no limits at all"))
 	}
 	return errs
 }
@@ -168,11 +192,10 @@ func validateRequestsWithinLimits(resources *corev1.ResourceRequirements, path *
 	return errs
 }
 
-// validateProxySQLResources checks that a ProxySQL proxy has at least
-// proxySQLMinMemory: its memory limit if it sets one, else its memory
-// request. A proxy that sets no resources gets the default, which is
-// HAProxy's and too small. resources: {} (no limits) is allowed: ProxySQL
-// may then use what it needs.
+// validateProxySQLResources checks that a ProxySQL proxy whose memory is
+// bounded has at least proxySQLMinMemory: its memory limit if it sets one,
+// else its memory request. Without either, as with no resources or {},
+// ProxySQL may use what it needs.
 func validateProxySQLResources(proxy corev1alpha1.ComponentSpec, path *field.Path) field.ErrorList {
 	resources := proxyResources(proxy)
 	memPath := path.Child("limits").Key(string(corev1.ResourceMemory))
@@ -187,15 +210,10 @@ func validateProxySQLResources(proxy corev1alpha1.ComponentSpec, path *field.Pat
 		return nil
 	}
 
-	message := fmt.Sprintf("ProxySQL needs at least %s of memory: set components.proxy.resources", proxySQLMinMemory.String())
-	if proxy.Resources == nil {
-		return field.ErrorList{field.Required(path, fmt.Sprintf(
-			"%s. The default proxy resources (%s CPU, %s) are sized for HAProxy",
-			message, defaultProxyCPU, defaultProxyMemory))}
-	}
 	return field.ErrorList{field.Invalid(memPath, memory.String(), fmt.Sprintf(
-		"%s. The default proxy resources (%s CPU, %s) are sized for HAProxy, so a ProxySQL proxy sets its own",
-		message, defaultProxyCPU, defaultProxyMemory))}
+		"ProxySQL needs at least %s of memory: raise it in components.proxy.resources. "+
+			"HAProxy's sizing, such as the default preset's, is too small for ProxySQL",
+		proxySQLMinMemory.String()))}
 }
 
 // validatePITR checks the PITR parameters of each storage, and that at most

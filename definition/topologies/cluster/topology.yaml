@@ -4,32 +4,24 @@
 config:
   parametersSchema: ClusterTopologyParameters
   components:
-    # The defaults: blocks carry the values Sync uses for an unset field
-    # (internal/provider/defaults.go), which the uiSchema defaultValues below
-    # repeat; TestDefaultSourcesAgree checks that the three agree. They are
-    # frozen from this provider's first release built for v2.0.0 until the
-    # release that declares them as Provider defaults (spec 015, §4.13).
-    # Resources are limits only: Kubernetes sets a missing request to its
-    # limit.
+    # The defaults: blocks carry shape only, the values Sync uses for an
+    # unset replicas or proxy type (internal/provider/defaults.go). The server
+    # never picks capacity: an Instance sets its own resources and storage
+    # size, which clients copy from the default preset (pxc-cluster, in the
+    # chart's values.yaml). The uiSchema capacity defaultValues below are
+    # pre-fills equal to that preset. TestDefaultSourcesAgree checks all of it.
     #
-    # How {} reads for each core-typed group, the same for both components:
-    #   - resources: defaultable. {} means no requests or limits; the
-    #     default never overrides it. Non-empty engine resources must set a
-    #     memory limit.
-    #   - schedulingPolicy: defaultable. Unset gets a preferred anti-affinity
-    #     on kubernetes.io/hostname (v1's default policy, which still
-    #     schedules on a single node); {} means no affinity and no spread
-    #     constraints. Its default is not declared here yet.
-    #   - storage: defaulted per leaf. storage: {} gets the default size.
+    # How each core-typed group reads when unset or {}, for both components:
+    #   - resources: no requests or limits; {} is the same. Set engine
+    #     resources must include a memory limit.
+    #   - schedulingPolicy: unset gets a preferred anti-affinity on
+    #     kubernetes.io/hostname (v1's default policy, which still schedules
+    #     on a single node); {} means no affinity and no spread constraints.
+    #   - storage: the engine requires storage.size. The proxy's is
+    #     ProxySQL's volume, 2Gi unless set; HAProxy ignores it.
     engine:
       defaults:
         replicas: 3
-        resources:
-          limits:
-            cpu: "1"
-            memory: 3Gi
-        storage:
-          size: 25Gi
       # Declared fields are the ones SyncPXC actually reads.
       supportedFields:
         properties:
@@ -43,21 +35,12 @@ config:
               affinity: {}
               topologySpreadConstraints: {}
     proxy:
-      # One resources default whatever the type: HAProxy's, the default
-      # type. ProxySQL needs more memory, so Validate rejects a proxysql
-      # proxy with less than 1G (its memory limit, else its request);
-      # resources: {} is allowed. The storage default is ProxySQL's volume:
-      # HAProxy holds no data and ignores it, but a default can't depend on
-      # the type, so HAProxy Instances carry it too.
+      # ProxySQL needs more memory than HAProxy: Validate rejects a
+      # proxysql proxy whose memory limit (else request) is below 1G.
+      # Without either it may use what it needs.
       defaults:
         type: haproxy
         replicas: 3
-        resources:
-          limits:
-            cpu: 200m
-            memory: 200Mi
-        storage:
-          size: 2Gi
       # resources applies to HAProxy or ProxySQL pods. storage gives
       # ProxySQL a PersistentVolumeClaim. Validate accepts storage for
       # HAProxy too, since the UI always sends it, but Sync ignores it:
@@ -212,7 +195,7 @@ ui:
                 celExpressions:
                   # 1G (decimal), ProxySQL's minimum, is 953.67431640625Mi.
                   - celExpr: "!has(spec.components.proxy.type) || spec.components.proxy.type != 'proxysql' || !has(spec.components.proxy.resources.limits.memory) || spec.components.proxy.resources.limits.memory >= 953.67431640625"
-                    message: "ProxySQL needs at least 1G (954Mi) of memory: the default is sized for HAProxy"
+                    message: "ProxySQL needs at least 1G (954Mi) of memory: the pre-filled size is HAProxy's"
         proxyStorage:
           uiType: group
           groupType: line

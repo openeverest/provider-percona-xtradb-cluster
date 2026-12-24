@@ -182,7 +182,7 @@ func TestValidateEngineStorageShrink(t *testing.T) {
 		{name: "no cluster yet", storage: &corev1alpha1.Storage{Size: resource.MustParse("1Gi")}},
 		{name: "the provisioned size", storage: &corev1alpha1.Storage{Size: resource.MustParse("25Gi")}, objs: true},
 		{name: "larger", storage: &corev1alpha1.Storage{Size: resource.MustParse("30Gi")}, objs: true},
-		{name: "unset gets the default, the provisioned size", objs: true},
+		{name: "a legacy Instance without a size keeps the provisioned one", objs: true},
 		{
 			name:    "smaller than provisioned",
 			storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
@@ -213,4 +213,61 @@ func TestValidateEngineStorageShrink(t *testing.T) {
 			assert.Equal(t, tt.want, got, "errors: %v", errs)
 		})
 	}
+}
+
+func TestLegacyEngineStorage(t *testing.T) {
+	t.Parallel()
+
+	live := pxcWithStorage("8Gi", "8Gi")
+	live.UID = "pxc-uid"
+
+	tests := []struct {
+		name string
+		live *pxcv1.PerconaXtraDBCluster
+		sts  bool
+		want string
+	}{
+		{name: "no cluster yet: the old fallback", want: "6Gi"},
+		{name: "the cluster asks for a size", live: live, want: "8Gi"},
+		{name: "the provisioned volumes win", live: live, sts: true, want: "10Gi"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var c *controller.Context
+			if tt.sts {
+				c = tlsContext(t, "", pxcDatadirStatefulSet(tt.live, "10Gi"))
+			} else {
+				c = tlsContext(t, "")
+			}
+			var in *pxcv1.PerconaXtraDBCluster
+			if tt.live != nil {
+				in = tt.live.DeepCopy()
+			}
+			got, err := legacyEngineStorage(c, in)
+			require.NoError(t, err)
+			assert.Equal(t, 0, got.Cmp(resource.MustParse(tt.want)), "want %s, got %s", tt.want, got.String())
+		})
+	}
+}
+
+func TestStorageSizeRequiredProblem(t *testing.T) {
+	t.Parallel()
+
+	sized := corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{Size: resource.MustParse("8Gi")}}
+
+	t.Run("a legacy Instance is asked for the size its volumes keep", func(t *testing.T) {
+		t.Parallel()
+		status := storageSizeRequiredProblem(pxcWithStorage("8Gi", ""), corev1alpha1.ComponentSpec{}, controller.Status{})
+		require.Len(t, status.Problems, 1)
+		assert.Equal(t, reasonStorageSizeRequired, status.Problems[0].Reason)
+		assert.False(t, status.Problems[0].Terminal, "the database keeps running")
+		assert.Contains(t, status.Problems[0].Message, "Set spec.components.engine.storage.size to 8Gi")
+	})
+
+	t.Run("no problem once the size is set", func(t *testing.T) {
+		t.Parallel()
+		status := storageSizeRequiredProblem(pxcWithStorage("8Gi", ""), sized, controller.Status{})
+		assert.Empty(t, status.Problems)
+	})
 }
