@@ -344,6 +344,7 @@ spec:
               dataSource:
                 provider: storageClasses
               fieldParams:
+                helperText: Leave empty for the cluster's default storage class.
                 label: Storage class
                 modes:
                   edit:
@@ -352,8 +353,6 @@ spec:
                     disabled: true
               path: spec.components.engine.storage.storageClass
               uiType: select
-              validation:
-                required: true
             storageReclaimPolicy:
               fieldParams:
                 defaultValue: Delete
@@ -510,6 +509,7 @@ spec:
                   dataSource:
                     provider: storageClasses
                   fieldParams:
+                    helperText: Leave empty for the cluster's default storage class.
                     label: ProxySQL storage class
                     modes:
                       edit:
