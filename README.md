@@ -175,6 +175,7 @@ Rules for setting them:
 - Without a memory limit the PXC nodes get a minimal `my.cnf` (a 128M buffer pool); with one, it is sized from the limit.
 - A `proxysql` proxy whose memory is bounded needs at least 1G: its memory limit, or its memory request when it sets no limit. HAProxy's sizing, such as the preset's 200Mi, is too small for it. Without either, ProxySQL may use what it needs.
 - `engine.storage.size` can't be below the size the volumes are provisioned with.
+- An `Instance` created before `engine.storage.size` was required may still lack it. Its volumes keep the size they have and are never resized, and it stays `Ready`; a `ValidationWarning` Event with reason text `StorageSizeRequired` says how to find the size to write, and the provider logs it.
 
 Watch it come up and read the connection details:
 
@@ -213,7 +214,6 @@ A problem makes the `Instance` not `Ready`, with a reason that says what is wron
 | `ConfigurationRejected` | The operator refuses the cluster's configuration. |
 | `TLSCertificatesNotReady` | The operator cannot get the cluster's certificates. |
 | `ResizeFailed`, `QuotaExceeded` | The volumes of the PXC nodes could not be grown. |
-| `StorageSizeRequired` | The `Instance` was created before `engine.storage.size` was required and sets none. Its volumes keep the size they have and are never resized; the message names the size to set to clear it. |
 | `StorageResizeRejected` | The operator rejected the requested volume size, for example because the StorageClass can't expand volumes, and the provider keeps the current size instead of asking again. The message names the size to set to clear it. |
 | `CrashLoopBackOff`, `ImagePullBackOff`, `Unschedulable` | A pod the operator waits for during a rolling update cannot start. |
 | `EngineError` | Any other error the operator reports; the message quotes it. |

@@ -188,7 +188,7 @@ func hasEngineStorageSize(engine corev1alpha1.ComponentSpec) bool {
 // required can do: the size its volumes already have, so that nothing is
 // resized. That is the provisioned size when the cluster exists, else what
 // the PerconaXtraDBCluster asks for, else the old fallback. The Instance
-// reports StorageSizeRequired until its owner writes the size (see Validate).
+// warns with StorageSizeRequired, and stays Ready, until its owner writes the size (see Validate).
 //
 // LEGACY: remove with legacyEngineStorageSize once Release.minUpgradableFrom
 // passes the last release built before v2.0.0.
@@ -210,29 +210,17 @@ func legacyEngineStorage(c *controller.Context, live *pxcv1.PerconaXtraDBCluster
 	return resource.MustParse(legacyEngineStorageSize), nil
 }
 
-// reasonStorageSizeRequired is the problem of a legacy Instance without an
-// engine storage size; see legacyEngineStorage.
+// reasonStorageSizeRequired names the notice a legacy Instance without an
+// engine storage size gets; see legacyEngineStorage. It is a notice, not a
+// problem: the database keeps running and the Instance stays Ready.
 const reasonStorageSizeRequired = "StorageSizeRequired"
 
-// storageSizeRequiredProblem asks the owner of a legacy Instance to write the
-// engine storage size, naming the size its volumes keep. It is not terminal:
-// the database keeps running, and writing the size clears it.
+// storageSizeRequiredMessage asks the owner of a legacy Instance to write the
+// engine storage size its volumes keep.
 //
 // LEGACY: remove with legacyEngineStorage.
-func storageSizeRequiredProblem(
-	pxc *pxcv1.PerconaXtraDBCluster,
-	engine corev1alpha1.ComponentSpec,
-	status controller.Status,
-) controller.Status {
-	if hasEngineStorageSize(engine) || pxc.Spec.PXC == nil {
-		return status
-	}
-	size, ok := engineStorageRequest(pxc.Spec.PXC.PodSpec)
-	if !ok {
-		return status
-	}
-	return status.WithProblem(reasonStorageSizeRequired, fmt.Sprintf(
-		"spec.components.engine.storage.size is unset: this Instance was created before the size was required, "+
-			"so the PXC volumes keep %s and are never resized. Set spec.components.engine.storage.size to %s.",
-		size.String(), size.String()))
+func storageSizeRequiredMessage(size string) string {
+	return fmt.Sprintf("%s: spec.components.engine.storage.size is unset. This Instance was created before the "+
+		"size was required, so the PXC volumes keep %s and are never resized. Set "+
+		"spec.components.engine.storage.size to %s.", reasonStorageSizeRequired, size, size)
 }

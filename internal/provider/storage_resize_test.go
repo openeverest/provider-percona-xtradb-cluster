@@ -251,23 +251,9 @@ func TestLegacyEngineStorage(t *testing.T) {
 	}
 }
 
-func TestStorageSizeRequiredProblem(t *testing.T) {
+func TestStorageSizeRequiredMessage(t *testing.T) {
 	t.Parallel()
-
-	sized := corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{Size: resource.MustParse("8Gi")}}
-
-	t.Run("a legacy Instance is asked for the size its volumes keep", func(t *testing.T) {
-		t.Parallel()
-		status := storageSizeRequiredProblem(pxcWithStorage("8Gi", ""), corev1alpha1.ComponentSpec{}, controller.Status{})
-		require.Len(t, status.Problems, 1)
-		assert.Equal(t, reasonStorageSizeRequired, status.Problems[0].Reason)
-		assert.False(t, status.Problems[0].Terminal, "the database keeps running")
-		assert.Contains(t, status.Problems[0].Message, "Set spec.components.engine.storage.size to 8Gi")
-	})
-
-	t.Run("no problem once the size is set", func(t *testing.T) {
-		t.Parallel()
-		status := storageSizeRequiredProblem(pxcWithStorage("8Gi", ""), sized, controller.Status{})
-		assert.Empty(t, status.Problems)
-	})
+	msg := storageSizeRequiredMessage("8Gi")
+	assert.Contains(t, msg, reasonStorageSizeRequired)
+	assert.Contains(t, msg, "Set spec.components.engine.storage.size to 8Gi")
 }
