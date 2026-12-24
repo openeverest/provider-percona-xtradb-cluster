@@ -53,9 +53,8 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 		errs = append(errs, field.Required(proxyPath, ""))
 	} else {
 		switch proxy.Type {
-		case common.ProxyTypeHAProxy, common.ProxyTypeProxySQL:
-		case "":
-			errs = append(errs, field.Required(proxyPath.Child("type"), ""))
+		// An unset type gets the provider's default, haproxy; see proxyTypeOf.
+		case "", common.ProxyTypeHAProxy, common.ProxyTypeProxySQL:
 		default:
 			errs = append(errs, field.NotSupported(proxyPath.Child("type"), proxy.Type,
 				[]string{common.ProxyTypeHAProxy, common.ProxyTypeProxySQL},

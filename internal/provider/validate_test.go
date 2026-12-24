@@ -127,10 +127,18 @@ func TestValidate(t *testing.T) {
 			mutate: proxyType("pxc"),
 			want:   []string{"spec.components[proxy].type"},
 		},
+		{name: "proxy type unset defaults to haproxy", mutate: proxyType("")},
 		{
-			name:   "proxy type unset",
-			mutate: proxyType(""),
-			want:   []string{"spec.components[proxy].type"},
+			name: "proxy with nothing set",
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components[common.ComponentProxy] = corev1alpha1.ComponentSpec{}
+			},
+		},
+		{
+			name: "engine with nothing set",
+			mutate: func(in *corev1alpha1.Instance) {
+				in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{}
+			},
 		},
 		{
 			name:   "missing proxy",

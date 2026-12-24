@@ -1,0 +1,15 @@
+# resources is defaultable: {} means no requests or limits, and the default
+# never overrides it. storage is defaulted per leaf: {} gets the default size.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-empty-groups
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  components:
+    engine:
+      resources: {}
+      storage: {}
+    proxy:
+      resources: {}

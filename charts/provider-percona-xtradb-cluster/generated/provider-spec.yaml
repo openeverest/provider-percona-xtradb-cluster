@@ -426,7 +426,7 @@ spec:
               uiType: select
             proxyNodes:
               fieldParams:
-                defaultValue: 2
+                defaultValue: 3
                 label: Number of proxy nodes
               path: spec.components.proxy.replicas
               uiType: number
@@ -447,14 +447,14 @@ spec:
                     min: 0.2
                 memory:
                   fieldParams:
-                    defaultValue: 0.25
+                    defaultValue: 200
                     label: Memory
-                    step: 0.05
-                    unit: Gi
+                    step: 50
+                    unit: Mi
                   path: spec.components.proxy.resources.limits.memory
                   uiType: quantity
                   validation:
-                    min: 0.1
+                    min: 100
               groupType: line
               uiType: group
             proxyServiceAnnotations:
@@ -574,7 +574,7 @@ spec:
               components:
                 cpu:
                   fieldParams:
-                    defaultValue: 4
+                    defaultValue: 1
                     label: CPU
                     step: 1
                   path: spec.components.engine.resources.limits.cpu
@@ -584,7 +584,7 @@ spec:
                     required: true
                 disk:
                   fieldParams:
-                    defaultValue: 100
+                    defaultValue: 25
                     label: Disk
                     unit: Gi
                   path: spec.components.engine.storage.size
@@ -600,7 +600,7 @@ spec:
                     required: true
                 memory:
                   fieldParams:
-                    defaultValue: 8
+                    defaultValue: 3
                     label: Memory
                     step: 0.1
                     unit: Gi

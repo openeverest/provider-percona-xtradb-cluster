@@ -1,0 +1,12 @@
+# The smallest Instance the provider accepts: both components present, nothing
+# set on them, and no topology.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-defaults
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  components:
+    engine: {}
+    proxy: {}

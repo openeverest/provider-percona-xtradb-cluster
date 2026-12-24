@@ -1,0 +1,35 @@
+# The GA values (spec 015, §4.13): what a v1 user got from the wizard's
+# pre-selected "small" size, with requests equal to limits. They must match
+# internal/provider/defaults.go and the defaults: block and uiSchema
+# defaultValues in definition/topologies/cluster/topology.yaml.
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: test-pxc-defaults
+spec:
+  pxc:
+    size: 3
+    resources:
+      limits:
+        cpu: "1"
+        memory: 3Gi
+      requests:
+        cpu: "1"
+        memory: 3Gi
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 25Gi
+  # No proxy type: HAProxy.
+  haproxy:
+    enabled: true
+    size: 3
+    resources:
+      limits:
+        cpu: 200m
+        memory: 200Mi
+      requests:
+        cpu: 200m
+        memory: 200Mi
+  (proxysql == null || proxysql.enabled != `true`): true
