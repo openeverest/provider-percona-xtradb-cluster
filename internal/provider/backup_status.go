@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 
+	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
@@ -36,15 +37,47 @@ func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]corev1alph
 		return nil, fmt.Errorf("list PerconaXtraDBClusterBackups: %w", err)
 	}
 
+	// The same population selectPITRBaseBackup (backup.go) draws a restore
+	// base from: v2 Backups of this Instance. Unlike the operator's own
+	// PerconaXtraDBClusterBackups, which are keyed by cluster+storage name and
+	// so still include a v1 cluster's pre-adoption backups after a v1 to v2
+	// migration, these are only ever backups this Instance (v2) took.
+	v2Backups, err := c.BackupsForInstance()
+	if err != nil {
+		return nil, fmt.Errorf("list Backups for instance: %w", err)
+	}
+
 	out := make([]corev1alpha1.InstanceBackupStorageStatus, 0, len(in.Spec.Backup.Storages))
 	for _, storage := range in.Spec.Backup.Storages {
 		entry := corev1alpha1.InstanceBackupStorageStatus{Name: storage.StorageRef.Name}
 		if storage.PITR != nil && storage.PITR.Enabled {
-			entry.PITR = pitrWindow(collectStorageBackups(opBackups.Items, in.Name, storage.StorageRef.Name))
+			earliestBase := earliestInstanceBackup(v2Backups, storage.StorageRef.Name)
+			entry.PITR = pitrWindow(collectStorageBackups(opBackups.Items, in.Name, storage.StorageRef.Name), earliestBase)
 		}
 		out = append(out, entry)
 	}
 	return out, nil
+}
+
+// earliestInstanceBackup returns the completion time of the oldest Succeeded
+// v2 Backup of this Instance on the given storage -- the same population
+// selectPITRBaseBackup (backup.go) selects a restore base from. nil means no
+// such backup exists yet, so no point on the storage is restorable by time
+// regardless of what the operator's own (adoption-polluted) backups show.
+func earliestInstanceBackup(backups []backupv1alpha1.Backup, storage string) *metav1.Time {
+	var earliest *metav1.Time
+	for i := range backups {
+		b := &backups[i]
+		if b.Spec.StorageRef.Name != storage ||
+			b.Status.State != backupv1alpha1.BackupStateSucceeded ||
+			b.Status.CompletedAt == nil {
+			continue
+		}
+		if earliest == nil || b.Status.CompletedAt.Before(earliest) {
+			earliest = b.Status.CompletedAt
+		}
+	}
+	return earliest
 }
 
 // enqueueOperatorBackupInstance maps a PerconaXtraDBClusterBackup event to a
@@ -85,7 +118,16 @@ func collectStorageBackups(all []pxcv1.PerconaXtraDBClusterBackup, cluster, stor
 	return out
 }
 
-// pitrWindow derives the recovery window from the operator's backups.
+// pitrWindow derives the recovery window from the operator's backups,
+// constrained to never start before earliestBase: the oldest v2 Backup of
+// this Instance on the storage, i.e. the oldest backup selectPITRBaseBackup
+// (backup.go) could ever pick as a restore base. Without that constraint, an
+// adopted v1 cluster's pre-migration operator backups -- sharing the v1
+// cluster's name and storage, but not importable as a PITR base -- would
+// widen the reported window into a span nothing can actually restore into.
+//
+// earliestBase nil means this Instance has no v2 Backup on the storage yet,
+// so no point is restorable regardless of what the operator reports.
 //
 // PXC does not report a window. It reports the end of one --
 // status.latestRestorableTime on the newest backup -- and it flags
@@ -111,12 +153,12 @@ func collectStorageBackups(all []pxcv1.PerconaXtraDBClusterBackup, cluster, stor
 // safe direction: a client reading only the window must never be offered a
 // point it cannot restore. Restoring a specific Backup from before the gap is
 // unaffected -- only roll-forward is withdrawn.
-func pitrWindow(backups []pxcv1.PerconaXtraDBClusterBackup) *corev1alpha1.InstanceBackupStoragePITRStatus {
-	if len(backups) == 0 {
+func pitrWindow(backups []pxcv1.PerconaXtraDBClusterBackup, earliestBase *metav1.Time) *corev1alpha1.InstanceBackupStoragePITRStatus {
+	if len(backups) == 0 || earliestBase == nil {
 		return &corev1alpha1.InstanceBackupStoragePITRStatus{
 			State:   corev1alpha1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
-			Message: "No Succeeded backup on this storage yet",
+			Message: "No Succeeded backup of this Instance on this storage yet",
 		}
 	}
 
@@ -143,14 +185,23 @@ func pitrWindow(backups []pxcv1.PerconaXtraDBClusterBackup) *corev1alpha1.Instan
 	}
 
 	clean := backups[lastMarked+1:]
+	earliest := clean[0].Status.CompletedAt
+	var truncatedAtBase bool
+	if earliest.Before(earliestBase) {
+		earliest = earliestBase
+		truncatedAtBase = true
+	}
 	window := &corev1alpha1.InstanceBackupStoragePITRStatus{
-		EarliestRestorableTime: clean[0].Status.CompletedAt,
+		EarliestRestorableTime: earliest,
 		LatestRestorableTime:   clean[len(clean)-1].Status.LatestRestorableTime,
 		State:                  corev1alpha1.PITRStateAvailable,
 		Reason:                 pitrReasonWindowAvailable,
 	}
-	if lastMarked >= 0 {
+	switch {
+	case lastMarked >= 0:
 		window.Message = "Window truncated at a detected binlog gap; earlier backups are still restorable individually"
+	case truncatedAtBase:
+		window.Message = "Window truncated to this Instance's own backups; earlier backups on this storage belong to a different cluster and cannot be used as a PITR base"
 	}
 
 	// The operator has not published an end for the stream yet, so nothing is
@@ -160,6 +211,17 @@ func pitrWindow(backups []pxcv1.PerconaXtraDBClusterBackup) *corev1alpha1.Instan
 			State:   corev1alpha1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
 			Message: "Waiting for the binlog collector to report a restorable time",
+		}
+	}
+
+	// Clamping earliest to earliestBase can push it past the reported end of
+	// the stream (e.g. right after adoption, before v2's first full backup).
+	// No point is restorable yet in that case.
+	if window.LatestRestorableTime.Before(window.EarliestRestorableTime) {
+		return &corev1alpha1.InstanceBackupStoragePITRStatus{
+			State:   corev1alpha1.PITRStateUnavailable,
+			Reason:  pitrReasonNoBackups,
+			Message: "Waiting for a restorable point at or after this Instance's first backup",
 		}
 	}
 
