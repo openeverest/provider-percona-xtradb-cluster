@@ -1,0 +1,10 @@
+# The provider took the cluster over: Validate admitted the Instance before
+# Sync too, rather than reporting ValidationFailed.
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: test-pxc-bufferpool
+  (ownerReferences[?kind == 'Instance'] | [0].name): test-pxc-bufferpool
+spec:
+  pxc:
+    (contains(configuration, 'innodb_buffer_pool_size = 1398838681')): true
