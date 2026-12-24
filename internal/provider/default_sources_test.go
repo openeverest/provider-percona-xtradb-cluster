@@ -200,7 +200,8 @@ func sameValue(a, b string) bool {
 // TestDefaultSourcesAgree checks that a value written in several places
 // agrees (spec 015, round 8): the Go shape defaults with the defaults: blocks
 // and uiSchema, and the uiSchema capacity pre-fills with the default preset.
-// The form must also not require the resources, whose absence is documented.
+// The form must also not require the resources or the storage class, whose
+// absence is documented.
 func TestDefaultSourcesAgree(t *testing.T) {
 	t.Parallel()
 	src := loadTopologySource(t)
@@ -236,15 +237,17 @@ func TestDefaultSourcesAgree(t *testing.T) {
 		}
 	})
 
-	t.Run("uiSchema requires no resources field", func(t *testing.T) {
+	t.Run("uiSchema requires no field that may be absent", func(t *testing.T) {
 		t.Parallel()
-		// Absent resources ask for no limits. A required field would also
-		// keep the form from editing an Instance without them.
+		// Absent resources ask for no limits, and an absent storage class
+		// is the cluster's default. A required field would also keep the
+		// form from editing an Instance without them.
 		required := map[string]bool{}
 		uiRequired(t, src.UI, required)
 		require.NotEmpty(t, required)
 		for path := range required {
-			assert.NotContains(t, path, ".resources.", "%s may be absent, so the form must not require it", path)
+			assert.False(t, strings.Contains(path, ".resources.") || strings.HasSuffix(path, ".storage.storageClass"),
+				"%s may be absent, so the form must not require it", path)
 		}
 	})
 

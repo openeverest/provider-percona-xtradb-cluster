@@ -10,7 +10,7 @@ config:
     # size, which clients copy from the default preset (pxc-cluster, in the
     # chart's values.yaml). The uiSchema capacity defaultValues below are
     # pre-fills equal to that preset, and the form requires no resources
-    # field. TestDefaultSourcesAgree checks all of it.
+    # field or storage class. TestDefaultSourcesAgree checks all of it.
     #
     # How each core-typed group reads when unset or {}, for both components:
     #   - resources: no requests or limits; {} is the same. Set engine
@@ -227,6 +227,7 @@ ui:
               uiType: select
               fieldParams:
                 label: "ProxySQL storage class"
+                helperText: "Leave empty for the cluster's default storage class."
                 modes:
                   edit:
                     disabled: true
@@ -405,13 +406,12 @@ ui:
           path: spec.components.engine.storage.storageClass
           fieldParams:
             label: "Storage class"
+            helperText: "Leave empty for the cluster's default storage class."
             modes:
               edit:
                 disabled: true
               restore:
                 disabled: true
-          validation:
-            required: true
           dataSource:
             provider: storageClasses
         storageReclaimPolicy:
