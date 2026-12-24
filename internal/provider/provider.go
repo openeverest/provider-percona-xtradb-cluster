@@ -419,6 +419,10 @@ func SyncPXC(c *controller.Context) error {
 		pxc.Spec.ProxySQL.Configuration = proxyConfig
 	}
 
+	if err := holdProxyPodTemplateForEngineRollout(c, pxc, proxyType); err != nil {
+		return fmt.Errorf("stagger proxy rollout: %w", err)
+	}
+
 	if err := applyBackupSettings(c, pxc); err != nil {
 		return err
 	}
@@ -479,6 +483,96 @@ func SyncPXC(c *controller.Context) error {
 	}
 
 	return nil
+}
+
+// holdProxyPodTemplateForEngineRollout keeps the proxy's pod template
+// (image, resources and probes) at whatever the running PerconaXtraDBCluster
+// already has while the PXC nodes' own pod template is still rolling out.
+// Without this, a change that touches both components — most notably the
+// first Sync after an Instance adopts an existing cluster, which brings
+// every pod template field this provider owns under its control at once —
+// has the operator replace the proxy pod and the PXC pod in the same
+// window. The new (or still running) proxy pod's pxc-monit sidecar, which
+// only re-registers the PXC nodes it can reach, then loses them mid
+// replacement and restarts, taking the whole proxy pod out of the Service
+// endpoints on top of the two components' own, unavoidable outages.
+// See https://github.com/openeverest/provider-percona-xtradb-cluster/issues/103.
+//
+// Holding the proxy template back until the PXC StatefulSet has fully rolled
+// out its current one serializes the two rollouts instead: the proxy's own
+// change applies, and the operator rolls its pod, only once PXC is stable
+// again. It does nothing for a proxy not yet created (there is no earlier
+// pod template to roll from) or once PXC has converged.
+func holdProxyPodTemplateForEngineRollout(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster, proxyType string) error {
+	var desired *pxcv1.PodSpec
+	switch proxyType {
+	case common.ProxyTypeHAProxy:
+		desired = &pxc.Spec.HAProxy.PodSpec
+	case common.ProxyTypeProxySQL:
+		desired = &pxc.Spec.ProxySQL.PodSpec
+	default:
+		return nil
+	}
+
+	current := &pxcv1.PerconaXtraDBCluster{}
+	if err := c.Get(current, c.Name()); err != nil {
+		if apierrors.IsNotFound(err) {
+			// A cluster being created for the first time has no earlier
+			// pod template to hold either component back to.
+			return nil
+		}
+		return fmt.Errorf("get current PerconaXtraDBCluster: %w", err)
+	}
+
+	var running *pxcv1.PodSpec
+	switch proxyType {
+	case common.ProxyTypeHAProxy:
+		if current.Spec.HAProxy != nil {
+			running = &current.Spec.HAProxy.PodSpec
+		}
+	case common.ProxyTypeProxySQL:
+		if current.Spec.ProxySQL != nil {
+			running = &current.Spec.ProxySQL.PodSpec
+		}
+	}
+	if running == nil || !running.Enabled {
+		// The proxy is being enabled for the first time; there is nothing
+		// running yet for its pods to collide with.
+		return nil
+	}
+
+	rolledOut, err := engineRolledOut(c, pxc)
+	if err != nil {
+		return err
+	}
+	if rolledOut {
+		return nil
+	}
+
+	desired.Image = running.Image
+	desired.ImagePullPolicy = running.ImagePullPolicy
+	desired.Resources = running.Resources
+	desired.LivenessProbes = running.LivenessProbes
+	desired.ReadinessProbes = running.ReadinessProbes
+	return nil
+}
+
+// engineRolledOut reports whether the PXC nodes' StatefulSet has picked up
+// its latest pod template and every pod runs it and is ready. A cluster
+// whose StatefulSet does not exist yet (its first Sync) counts as rolled
+// out: there is nothing for a proxy change to collide with.
+func engineRolledOut(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster) (bool, error) {
+	set := &appsv1.StatefulSet{}
+	if err := c.Get(set, pxc.Name+"-pxc"); err != nil {
+		if apierrors.IsNotFound(err) {
+			return true, nil
+		}
+		return false, fmt.Errorf("get PXC StatefulSet: %w", err)
+	}
+	st := set.Status
+	return st.ObservedGeneration >= set.Generation &&
+		st.UpdatedReplicas == st.Replicas &&
+		st.ReadyReplicas == st.Replicas, nil
 }
 
 // ensureDataSourceCredentials copies the users secret the target Instance
