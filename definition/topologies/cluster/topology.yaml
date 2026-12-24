@@ -6,18 +6,25 @@ config:
   components:
     # The defaults: blocks carry the values Sync uses for an unset field
     # (internal/provider/defaults.go), which the uiSchema defaultValues below
-    # repeat. Keep all three equal: they are frozen from v2.0.0 GA until the
+    # repeat; TestDefaultSourcesAgree checks that the three agree. They are
+    # frozen from this provider's first release built for v2.0.0 until the
     # release that declares them as Provider defaults (spec 015, §4.13).
-    # resources is defaultable: {} means no requests or limits, and the
-    # default never overrides it. storage is defaulted per leaf: storage: {}
-    # gets the default size.
+    # Resources are limits only: Kubernetes sets a missing request to its
+    # limit.
+    #
+    # How {} reads for each core-typed group, the same for both components:
+    #   - resources: defaultable. {} means no requests or limits; the
+    #     default never overrides it. Non-empty engine resources must set a
+    #     memory limit.
+    #   - schedulingPolicy: defaultable. Unset gets a preferred anti-affinity
+    #     on kubernetes.io/hostname (v1's default policy, which still
+    #     schedules on a single node); {} means no affinity and no spread
+    #     constraints. Its default is not declared here yet.
+    #   - storage: defaulted per leaf. storage: {} gets the default size.
     engine:
       defaults:
         replicas: 3
         resources:
-          requests:
-            cpu: "1"
-            memory: 3Gi
           limits:
             cpu: "1"
             memory: 3Gi
@@ -37,15 +44,15 @@ config:
               topologySpreadConstraints: {}
     proxy:
       # One resources default whatever the type: HAProxy's, the default
-      # type. ProxySQL needs more, so Validate requires a proxysql proxy to
-      # set CPU and memory limits of at least 600m and 1Gi itself.
+      # type. ProxySQL needs more memory, so Validate rejects a proxysql
+      # proxy with less than 1G (its memory limit, else its request);
+      # resources: {} is allowed. The storage default is ProxySQL's volume:
+      # HAProxy holds no data and ignores it, but a default can't depend on
+      # the type, so HAProxy Instances carry it too.
       defaults:
         type: haproxy
         replicas: 3
         resources:
-          requests:
-            cpu: 200m
-            memory: 200Mi
           limits:
             cpu: 200m
             memory: 200Mi
@@ -105,7 +112,7 @@ ui:
             min: 1
             int: true
             celExpressions:
-              - celExpr: "spec.components.engine.replicas % 2 == 1"
+              - celExpr: "!has(spec.components.engine.replicas) || spec.components.engine.replicas % 2 == 1"
                 message: "The number of nodes must be odd"
         nodesResources:
           uiType: group
@@ -146,7 +153,7 @@ ui:
                 modes:
                   edit:
                     celExpressions:
-                      - celExpr: "spec.components.engine.storage.size >= original.spec.components.engine.storage.size"
+                      - celExpr: "!has(original.spec.components.engine.storage.size) || !has(spec.components.engine.storage.size) || spec.components.engine.storage.size >= original.spec.components.engine.storage.size"
                         message: "Disk size cannot be decreased"
       componentsOrder:
         - nodes
@@ -191,9 +198,6 @@ ui:
                 step: 0.1
               validation:
                 min: 0.2
-                celExpressions:
-                  - celExpr: "spec.components.proxy.type != 'proxysql' || spec.components.proxy.resources.limits.cpu >= 0.6"
-                    message: "ProxySQL needs at least 0.6 CPU"
             memory:
               path: spec.components.proxy.resources.limits.memory
               uiType: quantity
@@ -206,8 +210,9 @@ ui:
               validation:
                 min: 100
                 celExpressions:
-                  - celExpr: "spec.components.proxy.type != 'proxysql' || spec.components.proxy.resources.limits.memory >= 1024"
-                    message: "ProxySQL needs at least 1024 Mi of memory"
+                  # 1G (decimal), ProxySQL's minimum, is 953.67431640625Mi.
+                  - celExpr: "!has(spec.components.proxy.type) || spec.components.proxy.type != 'proxysql' || !has(spec.components.proxy.resources.limits.memory) || spec.components.proxy.resources.limits.memory >= 953.67431640625"
+                    message: "ProxySQL needs at least 1G (954Mi) of memory: the default is sized for HAProxy"
         proxyStorage:
           uiType: group
           groupType: line
@@ -226,7 +231,7 @@ ui:
                 modes:
                   edit:
                     celExpressions:
-                      - celExpr: "!has(spec.components.proxy.storage) || !has(original.spec.components.proxy.storage) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size"
+                      - celExpr: "!has(spec.components.proxy.storage.size) || !has(original.spec.components.proxy.storage.size) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size"
                         message: "Disk size cannot be decreased"
             storageClass:
               path: spec.components.proxy.storage.storageClass

@@ -1,5 +1,5 @@
 # The GA values (spec 015, §4.13): what a v1 user got from the wizard's
-# pre-selected "small" size, with requests equal to limits. They must match
+# pre-selected "small" size, as limits only. They must match
 # internal/provider/defaults.go and the defaults: block and uiSchema
 # defaultValues in definition/topologies/cluster/topology.yaml.
 apiVersion: pxc.percona.com/v1
@@ -13,14 +13,23 @@ spec:
       limits:
         cpu: "1"
         memory: 3Gi
-      requests:
-        cpu: "1"
-        memory: 3Gi
+      (requests == null): true
+    # The default resources size the "small" my.cnf, as in v1.
+    (contains(configuration, 'innodb_buffer_pool_size = 1398838681')): true
     volumeSpec:
       persistentVolumeClaim:
         resources:
           requests:
             storage: 25Gi
+    # v1's default policy: prefer separate nodes, so a single-node
+    # cluster still schedules every pod.
+    affinity:
+      advanced:
+        podAntiAffinity:
+          (preferredDuringSchedulingIgnoredDuringExecution[0].weight): 1
+          (preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey): kubernetes.io/hostname
+          (preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/component"): pxc
+          (requiredDuringSchedulingIgnoredDuringExecution == null): true
   # No proxy type: HAProxy.
   haproxy:
     enabled: true
@@ -29,7 +38,14 @@ spec:
       limits:
         cpu: 200m
         memory: 200Mi
-      requests:
-        cpu: 200m
-        memory: 200Mi
+      (requests == null): true
+    # v1's default policy: prefer separate nodes, so a single-node
+    # cluster still schedules every pod.
+    affinity:
+      advanced:
+        podAntiAffinity:
+          (preferredDuringSchedulingIgnoredDuringExecution[0].weight): 1
+          (preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey): kubernetes.io/hostname
+          (preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/component"): haproxy
+          (requiredDuringSchedulingIgnoredDuringExecution == null): true
   (proxysql == null || proxysql.enabled != `true`): true

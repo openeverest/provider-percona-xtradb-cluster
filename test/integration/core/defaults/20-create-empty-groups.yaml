@@ -1,5 +1,6 @@
-# resources is defaultable: {} means no requests or limits, and the default
-# never overrides it. storage is defaulted per leaf: {} gets the default size.
+# resources and schedulingPolicy are defaultable: {} means none, and the
+# default never overrides it. storage is defaulted per leaf: {} gets the
+# default size.
 apiVersion: core.openeverest.io/v1alpha1
 kind: Instance
 metadata:
@@ -11,5 +12,7 @@ spec:
     engine:
       resources: {}
       storage: {}
+      schedulingPolicy: {}
     proxy:
       resources: {}
+      schedulingPolicy: {}

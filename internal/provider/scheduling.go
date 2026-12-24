@@ -15,21 +15,52 @@
 package provider
 
 import (
+	"maps"
+
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// applyScheduling places one component's pods. Unless the user brings their
-// own affinity, the operator's required anti-affinity keeps the pods in
-// separate antiAffinityKey domains; pxcv1.AffinityTopologyKeyOff disables it.
-func applyScheduling(spec *pxcv1.PodSpec, policy *apicommon.SchedulingPolicy, podLabels map[string]string, antiAffinityKey string) {
-	spec.Affinity = &pxcv1.PodAffinity{TopologyKey: new(antiAffinityKey)}
-	if policy != nil && policy.Affinity != nil {
+// applyScheduling places one component's pods. schedulingPolicy is
+// defaultable:
+//   - unset gets the default, v1's: a preferred anti-affinity that spreads the
+//     pods over nodes when it can and still schedules them all on a
+//     single-node cluster;
+//   - set, it replaces the default as a whole: its affinity if it has one,
+//     otherwise none, so {} means no affinity and no spread constraints.
+func applyScheduling(spec *pxcv1.PodSpec, policy *apicommon.SchedulingPolicy, podLabels map[string]string) {
+	switch {
+	case policy == nil:
+		spec.Affinity = &pxcv1.PodAffinity{Advanced: defaultAffinity(podLabels)}
+	case policy.Affinity != nil:
 		spec.Affinity = &pxcv1.PodAffinity{Advanced: policy.Affinity}
+	default:
+		// The operator gives an object without affinity its required
+		// anti-affinity, so "none" is said explicitly.
+		spec.Affinity = &pxcv1.PodAffinity{TopologyKey: new(pxcv1.AffinityTopologyKeyOff)}
 	}
 	spec.TopologySpreadConstraints = controller.TopologySpreadConstraints(policy, podLabels)
+}
+
+// defaultAffinity is v1's default pod scheduling policy for MySQL: prefer
+// putting the component's pods on different nodes. Unlike v1's, the term
+// selects the component's own pods, so it has an effect.
+func defaultAffinity(podLabels map[string]string) *corev1.Affinity {
+	return &corev1.Affinity{
+		PodAntiAffinity: &corev1.PodAntiAffinity{
+			PreferredDuringSchedulingIgnoredDuringExecution: []corev1.WeightedPodAffinityTerm{{
+				Weight: 1,
+				PodAffinityTerm: corev1.PodAffinityTerm{
+					LabelSelector: &metav1.LabelSelector{MatchLabels: maps.Clone(podLabels)},
+					TopologyKey:   corev1.LabelHostname,
+				},
+			}},
+		},
+	}
 }
 
 // labelPods labels every component's pods so the runtime reports on them in

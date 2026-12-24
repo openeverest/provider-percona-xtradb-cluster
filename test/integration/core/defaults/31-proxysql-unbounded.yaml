@@ -1,0 +1,15 @@
+# resources: {} means no limits, which ProxySQL may run with.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-proxysql-unbounded
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  topology:
+    type: cluster
+  components:
+    engine: {}
+    proxy:
+      type: proxysql
+      resources: {}

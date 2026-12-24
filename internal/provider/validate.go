@@ -17,6 +17,7 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -46,6 +47,7 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 		if engine.Replicas != nil && *engine.Replicas < 1 {
 			errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
 		}
+		errs = append(errs, validateEngineResources(engine.Resources, enginePath.Child("resources"))...)
 		errs = append(errs, validateEngineConfiguration(engine, enginePath)...)
 		errs = append(errs, validateStorageReclaimPolicy(engine, enginePath)...)
 	}
@@ -65,8 +67,9 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 		if proxy.Replicas != nil && *proxy.Replicas < 1 {
 			errs = append(errs, field.Invalid(proxyPath.Child("replicas"), *proxy.Replicas, "must be at least 1"))
 		}
+		errs = append(errs, validateRequestsWithinLimits(proxy.Resources, proxyPath.Child("resources"))...)
 		if proxy.Type == common.ProxyTypeProxySQL {
-			errs = append(errs, validateProxySQLResources(proxy.Resources, proxyPath.Child("resources"))...)
+			errs = append(errs, validateProxySQLResources(proxy, proxyPath.Child("resources"))...)
 		}
 		// proxy.Storage is accepted regardless of proxy type: the UI wizard's
 		// topology has no way to hide the "ProxySQL disk" field only when
@@ -109,6 +112,12 @@ func (p *PXCProvider) ValidateReferences(c *controller.Context) (field.ErrorList
 	}
 	errs = append(errs, tlsErrs...)
 
+	shrinkErrs, err := validateEngineStorageShrink(c)
+	if err != nil {
+		return nil, err
+	}
+	errs = append(errs, shrinkErrs...)
+
 	scheduleErrs, err := validateBackupScheduleParameters(c)
 	if err != nil {
 		return nil, err
@@ -118,49 +127,75 @@ func (p *PXCProvider) ValidateReferences(c *controller.Context) (field.ErrorList
 	return errs, nil
 }
 
-// The least CPU and memory a ProxySQL pod may be limited to: the v1 values.
-// The proxy's resources default is HAProxy's, too small for ProxySQL, so a
-// ProxySQL proxy must set its own.
-var (
-	proxySQLMinCPU    = resource.MustParse("600m")
-	proxySQLMinMemory = resource.MustParse("1Gi")
-)
+// proxySQLMinMemory is the least memory a ProxySQL pod may have: v1's 1G
+// (decimal). The proxy's resources default is HAProxy's 200Mi, too small for
+// ProxySQL, so a ProxySQL proxy must set its own.
+var proxySQLMinMemory = resource.MustParse("1G")
 
-// validateProxySQLResources checks that a ProxySQL proxy sets CPU and memory
-// limits of at least proxySQLMinCPU and proxySQLMinMemory.
-func validateProxySQLResources(resources *corev1.ResourceRequirements, path *field.Path) field.ErrorList {
-	if resources == nil {
-		return field.ErrorList{field.Required(path, fmt.Sprintf(
-			"ProxySQL needs at least %s CPU and %s memory: set components.proxy.resources.limits, "+
-				"since the default resources are HAProxy's",
-			proxySQLMinCPU.String(), proxySQLMinMemory.String(),
-		))}
+// validateEngineResources checks the engine's resources when the Instance
+// sets any. resources is replaced as a whole, never merged with the default,
+// so resources that set only requests or a CPU limit would leave the PXC
+// nodes without a memory limit.
+func validateEngineResources(resources *corev1.ResourceRequirements, path *field.Path) field.ErrorList {
+	if resources == nil || len(resources.Limits)+len(resources.Requests) == 0 {
+		// Unset gets the default limits; {} means none, on purpose.
+		return nil
 	}
+	errs := validateRequestsWithinLimits(resources, path)
+	if _, ok := resources.Limits[corev1.ResourceMemory]; !ok {
+		errs = append(errs, field.Required(path.Child("limits").Key(string(corev1.ResourceMemory)),
+			"set a memory limit for the PXC nodes: resources replaces the default as a whole, "+
+				"so without one the nodes run with no memory limit. Leave resources unset for the "+
+				"default ("+defaultEngineCPU+" CPU, "+defaultEngineMemory+"), or set {} for no limits at all"))
+	}
+	return errs
+}
 
+// validateRequestsWithinLimits checks that no request exceeds the limit set
+// for the same resource: Kubernetes would refuse the pods.
+func validateRequestsWithinLimits(resources *corev1.ResourceRequirements, path *field.Path) field.ErrorList {
+	if resources == nil {
+		return nil
+	}
 	var errs field.ErrorList
-	for _, floor := range []struct {
-		name corev1.ResourceName
-		want resource.Quantity
-	}{
-		{corev1.ResourceCPU, proxySQLMinCPU},
-		{corev1.ResourceMemory, proxySQLMinMemory},
-	} {
-		limitPath := path.Child("limits").Key(string(floor.name))
-		got, ok := resources.Limits[floor.name]
-		switch {
-		case !ok:
-			errs = append(errs, field.Required(limitPath, fmt.Sprintf(
-				"ProxySQL needs a %s limit of at least %s: set it in components.proxy.resources",
-				floor.name, floor.want.String(),
-			)))
-		case got.Cmp(floor.want) < 0:
-			errs = append(errs, field.Invalid(limitPath, got.String(), fmt.Sprintf(
-				"ProxySQL needs a %s limit of at least %s: raise it in components.proxy.resources",
-				floor.name, floor.want.String(),
-			)))
+	for _, name := range slices.Sorted(maps.Keys(resources.Requests)) {
+		request := resources.Requests[name]
+		if limit, ok := resources.Limits[name]; ok && request.Cmp(limit) > 0 {
+			errs = append(errs, field.Invalid(path.Child("requests").Key(string(name)), request.String(),
+				fmt.Sprintf("must not exceed the %s limit, %s", name, limit.String())))
 		}
 	}
 	return errs
+}
+
+// validateProxySQLResources checks that a ProxySQL proxy has at least
+// proxySQLMinMemory: its memory limit if it sets one, else its memory
+// request. A proxy that sets no resources gets the default, which is
+// HAProxy's and too small. resources: {} (no limits) is allowed: ProxySQL
+// may then use what it needs.
+func validateProxySQLResources(proxy corev1alpha1.ComponentSpec, path *field.Path) field.ErrorList {
+	resources := proxyResources(proxy)
+	memPath := path.Child("limits").Key(string(corev1.ResourceMemory))
+	memory, ok := resources.Limits[corev1.ResourceMemory]
+	if !ok {
+		memPath = path.Child("requests").Key(string(corev1.ResourceMemory))
+		if memory, ok = resources.Requests[corev1.ResourceMemory]; !ok {
+			return nil
+		}
+	}
+	if memory.Cmp(proxySQLMinMemory) >= 0 {
+		return nil
+	}
+
+	message := fmt.Sprintf("ProxySQL needs at least %s of memory: set components.proxy.resources", proxySQLMinMemory.String())
+	if proxy.Resources == nil {
+		return field.ErrorList{field.Required(path, fmt.Sprintf(
+			"%s. The default proxy resources (%s CPU, %s) are sized for HAProxy",
+			message, defaultProxyCPU, defaultProxyMemory))}
+	}
+	return field.ErrorList{field.Invalid(memPath, memory.String(), fmt.Sprintf(
+		"%s. The default proxy resources (%s CPU, %s) are sized for HAProxy, so a ProxySQL proxy sets its own",
+		message, defaultProxyCPU, defaultProxyMemory))}
 }
 
 // validatePITR checks the PITR parameters of each storage, and that at most

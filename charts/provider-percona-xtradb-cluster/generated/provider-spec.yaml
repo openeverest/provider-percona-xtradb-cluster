@@ -444,9 +444,6 @@ spec:
                   path: spec.components.proxy.resources.limits.cpu
                   uiType: quantity
                   validation:
-                    celExpressions:
-                      - celExpr: spec.components.proxy.type != 'proxysql' || spec.components.proxy.resources.limits.cpu >= 0.6
-                        message: ProxySQL needs at least 0.6 CPU
                     min: 0.2
                 memory:
                   fieldParams:
@@ -458,8 +455,8 @@ spec:
                   uiType: quantity
                   validation:
                     celExpressions:
-                      - celExpr: spec.components.proxy.type != 'proxysql' || spec.components.proxy.resources.limits.memory >= 1024
-                        message: ProxySQL needs at least 1024 Mi of memory
+                      - celExpr: '!has(spec.components.proxy.type) || spec.components.proxy.type != ''proxysql'' || !has(spec.components.proxy.resources.limits.memory) || spec.components.proxy.resources.limits.memory >= 953.67431640625'
+                        message: 'ProxySQL needs at least 1G (954Mi) of memory: the default is sized for HAProxy'
                     min: 100
               groupType: line
               uiType: group
@@ -532,7 +529,7 @@ spec:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: '!has(spec.components.proxy.storage) || !has(original.spec.components.proxy.storage) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size'
+                          - celExpr: '!has(spec.components.proxy.storage.size) || !has(original.spec.components.proxy.storage.size) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size'
                             message: Disk size cannot be decreased
               description: 'Only applies to ProxySQL: HAProxy holds no data.'
               groupType: line
@@ -571,7 +568,7 @@ spec:
               uiType: number
               validation:
                 celExpressions:
-                  - celExpr: spec.components.engine.replicas % 2 == 1
+                  - celExpr: '!has(spec.components.engine.replicas) || spec.components.engine.replicas % 2 == 1'
                     message: The number of nodes must be odd
                 int: true
                 min: 1
@@ -601,7 +598,7 @@ spec:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: spec.components.engine.storage.size >= original.spec.components.engine.storage.size
+                          - celExpr: '!has(original.spec.components.engine.storage.size) || !has(spec.components.engine.storage.size) || spec.components.engine.storage.size >= original.spec.components.engine.storage.size'
                             message: Disk size cannot be decreased
                     required: true
                 memory:

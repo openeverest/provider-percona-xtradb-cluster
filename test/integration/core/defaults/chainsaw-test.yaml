@@ -7,9 +7,10 @@ spec:
   description: |
     The values Sync uses for unset fields (spec 015, §4.13): a minimal
     Instance gets the GA values, and an Instance that sets resources: {} and
-    storage: {} gets no requests or limits and the default storage size. A
-    ProxySQL proxy without resources is rejected, since the default is
-    HAProxy's.
+    storage: {} and schedulingPolicy: {} gets no requests or limits, no
+    affinity, and the default storage size. A ProxySQL proxy without
+    resources is rejected, since the default is HAProxy's; one with
+    resources: {} is accepted.
     The Percona operator is scaled to 0, so only the PerconaXtraDBCluster the
     provider renders is checked, matching other integration suites.
   catch:
@@ -52,6 +53,11 @@ spec:
             check:
               ($error != null): true
               (contains($stderr, 'spec.components[proxy].resources')): true
+              (contains($stderr, 'sized for HAProxy')): true
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 31-proxysql-unbounded.yaml
+            check:
+              ($error == null): true
 
     - name: delete-instances
       try:
