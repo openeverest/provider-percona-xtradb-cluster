@@ -303,7 +303,7 @@ func SyncPXC(c *controller.Context) error {
 	proxies := proxyReplicas(c)
 	// Proxies hold no data, so their replicas may share a node.
 	proxyAntiAffinityKey := pxcv1.AffinityTopologyKeyOff
-	resources := proxyResources(proxy, proxyType)
+	resources := proxyResources(proxy)
 
 	if proxyType == common.ProxyTypeProxySQL {
 		pxc.Spec.HAProxy = nil

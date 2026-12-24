@@ -43,11 +43,13 @@ const (
 
 	defaultProxyType = common.ProxyTypeHAProxy
 
-	defaultHAProxyCPU    = "200m"
-	defaultHAProxyMemory = "200Mi"
+	// The proxy has one resources default, HAProxy's, whatever its type:
+	// a declared default can't depend on another field. ProxySQL needs more,
+	// so Validate requires it to set at least proxySQLMinCPU and
+	// proxySQLMinMemory itself.
+	defaultProxyCPU    = "200m"
+	defaultProxyMemory = "200Mi"
 
-	defaultProxySQLCPU    = "600m"
-	defaultProxySQLMemory = "1Gi"
 	// defaultProxySQLStorageSize is the ProxySQL PVC size when the Instance
 	// sets none: the same 2Gi the operator's default custom resource and v1
 	// use.
@@ -84,14 +86,11 @@ func engineResources(engine corev1alpha1.ComponentSpec) corev1.ResourceRequireme
 }
 
 // defaultProxyResources are the CPU and memory requests and limits applied to
-// HAProxy or ProxySQL pods when the Instance sets none, so a proxy is never
-// left unbounded. Fixed per proxy type, rather than scaled to the engine size
-// as the v1 operator did when the v1 UI sent none.
-func defaultProxyResources(proxyType string) corev1.ResourceRequirements {
-	if proxyType == common.ProxyTypeProxySQL {
-		return equalRequestsAndLimits(defaultProxySQLCPU, defaultProxySQLMemory)
-	}
-	return equalRequestsAndLimits(defaultHAProxyCPU, defaultHAProxyMemory)
+// the proxy pods when the Instance sets none, so a proxy is never left
+// unbounded. They are HAProxy's v1 values; a ProxySQL proxy never gets them,
+// since Validate rejects one without enough resources.
+func defaultProxyResources() corev1.ResourceRequirements {
+	return equalRequestsAndLimits(defaultProxyCPU, defaultProxyMemory)
 }
 
 // proxyTypeOf returns the proxy type the Instance asks for, the provider's
@@ -104,11 +103,11 @@ func proxyTypeOf(proxy corev1alpha1.ComponentSpec) string {
 }
 
 // proxyResources returns the Instance's resources for the proxy component, or
-// the default for proxyType when it sets none. Like the engine's, resources
-// is defaultable: {} means "no requests or limits".
-func proxyResources(proxy corev1alpha1.ComponentSpec, proxyType string) corev1.ResourceRequirements {
+// the provider's default when it sets none. Like the engine's, resources is
+// defaultable: {} means "no requests or limits".
+func proxyResources(proxy corev1alpha1.ComponentSpec) corev1.ResourceRequirements {
 	if proxy.Resources != nil {
 		return *proxy.Resources
 	}
-	return defaultProxyResources(proxyType)
+	return defaultProxyResources()
 }

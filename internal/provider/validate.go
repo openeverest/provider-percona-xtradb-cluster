@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -62,6 +64,9 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 		}
 		if proxy.Replicas != nil && *proxy.Replicas < 1 {
 			errs = append(errs, field.Invalid(proxyPath.Child("replicas"), *proxy.Replicas, "must be at least 1"))
+		}
+		if proxy.Type == common.ProxyTypeProxySQL {
+			errs = append(errs, validateProxySQLResources(proxy.Resources, proxyPath.Child("resources"))...)
 		}
 		// proxy.Storage is accepted regardless of proxy type: the UI wizard's
 		// topology has no way to hide the "ProxySQL disk" field only when
@@ -111,6 +116,51 @@ func (p *PXCProvider) ValidateReferences(c *controller.Context) (field.ErrorList
 	errs = append(errs, scheduleErrs...)
 
 	return errs, nil
+}
+
+// The least CPU and memory a ProxySQL pod may be limited to: the v1 values.
+// The proxy's resources default is HAProxy's, too small for ProxySQL, so a
+// ProxySQL proxy must set its own.
+var (
+	proxySQLMinCPU    = resource.MustParse("600m")
+	proxySQLMinMemory = resource.MustParse("1Gi")
+)
+
+// validateProxySQLResources checks that a ProxySQL proxy sets CPU and memory
+// limits of at least proxySQLMinCPU and proxySQLMinMemory.
+func validateProxySQLResources(resources *corev1.ResourceRequirements, path *field.Path) field.ErrorList {
+	if resources == nil {
+		return field.ErrorList{field.Required(path, fmt.Sprintf(
+			"ProxySQL needs at least %s CPU and %s memory: set components.proxy.resources.limits, "+
+				"since the default resources are HAProxy's",
+			proxySQLMinCPU.String(), proxySQLMinMemory.String(),
+		))}
+	}
+
+	var errs field.ErrorList
+	for _, floor := range []struct {
+		name corev1.ResourceName
+		want resource.Quantity
+	}{
+		{corev1.ResourceCPU, proxySQLMinCPU},
+		{corev1.ResourceMemory, proxySQLMinMemory},
+	} {
+		limitPath := path.Child("limits").Key(string(floor.name))
+		got, ok := resources.Limits[floor.name]
+		switch {
+		case !ok:
+			errs = append(errs, field.Required(limitPath, fmt.Sprintf(
+				"ProxySQL needs a %s limit of at least %s: set it in components.proxy.resources",
+				floor.name, floor.want.String(),
+			)))
+		case got.Cmp(floor.want) < 0:
+			errs = append(errs, field.Invalid(limitPath, got.String(), fmt.Sprintf(
+				"ProxySQL needs a %s limit of at least %s: raise it in components.proxy.resources",
+				floor.name, floor.want.String(),
+			)))
+		}
+	}
+	return errs
 }
 
 // validatePITR checks the PITR parameters of each storage, and that at most

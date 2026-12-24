@@ -1,0 +1,15 @@
+# The proxy's resources default is HAProxy's, too small for ProxySQL, so a
+# ProxySQL proxy must set limits of at least 600m CPU and 1Gi memory.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-proxysql-defaults
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  topology:
+    type: cluster
+  components:
+    engine: {}
+    proxy:
+      type: proxysql

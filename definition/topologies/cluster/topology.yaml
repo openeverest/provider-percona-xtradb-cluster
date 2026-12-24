@@ -36,9 +36,9 @@ config:
               affinity: {}
               topologySpreadConstraints: {}
     proxy:
-      # These resources are HAProxy's, the default type. With type proxysql
-      # and no resources, Sync uses ProxySQL's own default: 600m CPU and 1Gi
-      # memory, requests equal to limits.
+      # One resources default whatever the type: HAProxy's, the default
+      # type. ProxySQL needs more, so Validate requires a proxysql proxy to
+      # set CPU and memory limits of at least 600m and 1Gi itself.
       defaults:
         type: haproxy
         replicas: 3
@@ -191,6 +191,9 @@ ui:
                 step: 0.1
               validation:
                 min: 0.2
+                celExpressions:
+                  - celExpr: "spec.components.proxy.type != 'proxysql' || spec.components.proxy.resources.limits.cpu >= 0.6"
+                    message: "ProxySQL needs at least 0.6 CPU"
             memory:
               path: spec.components.proxy.resources.limits.memory
               uiType: quantity
@@ -202,6 +205,9 @@ ui:
                 unit: "Mi"
               validation:
                 min: 100
+                celExpressions:
+                  - celExpr: "spec.components.proxy.type != 'proxysql' || spec.components.proxy.resources.limits.memory >= 1024"
+                    message: "ProxySQL needs at least 1024 Mi of memory"
         proxyStorage:
           uiType: group
           groupType: line
