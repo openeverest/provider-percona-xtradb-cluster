@@ -46,6 +46,57 @@ const (
 	defaultProxyReplicas  int32 = 2
 )
 
+// defaultPXCLivenessProbe and the other defaultXxxProbe functions return the
+// operator's own intended probe timings (see its PerconaXtraDBCluster
+// setProbesDefaults): applied here, rather than left for the operator to
+// fill in, because the operator only defaults a probe field that is exactly
+// zero. A cluster adopted from Everest v1 (or any PerconaXtraDBCluster this
+// provider did not create) can carry a non-zero, stale probe setting from
+// whatever last applied it — e.g. a v1 LivenessProbes.timeoutSeconds of 450s,
+// which was observed to let a liveness probe keep polling a still-starting
+// mysqld for minutes instead of failing it quickly, prolonging an outage
+// well past the normal rollout time. Setting the fields here every Sync
+// makes this provider's field manager own them, so a server-side apply
+// overwrites any such leftover rather than leaving it in place forever.
+func defaultPXCLivenessProbe() corev1.Probe {
+	return corev1.Probe{
+		InitialDelaySeconds: pxcv1.DefaultInitialDelaySeconds,
+		TimeoutSeconds:      5,
+		FailureThreshold:    3,
+		SuccessThreshold:    1,
+	}
+}
+
+func defaultPXCReadinessProbe() corev1.Probe {
+	return corev1.Probe{
+		InitialDelaySeconds: 15,
+		TimeoutSeconds:      15,
+		PeriodSeconds:       30,
+		FailureThreshold:    5,
+		SuccessThreshold:    1,
+	}
+}
+
+func defaultHAProxyLivenessProbe() corev1.Probe {
+	return corev1.Probe{
+		InitialDelaySeconds: 60,
+		TimeoutSeconds:      5,
+		PeriodSeconds:       30,
+		FailureThreshold:    4,
+		SuccessThreshold:    1,
+	}
+}
+
+func defaultHAProxyReadinessProbe() corev1.Probe {
+	return corev1.Probe{
+		InitialDelaySeconds: 15,
+		TimeoutSeconds:      1,
+		PeriodSeconds:       5,
+		FailureThreshold:    3,
+		SuccessThreshold:    1,
+	}
+}
+
 // defaultSpec returns the default PerconaXtraDBClusterSpec for new instances.
 func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 	return pxcv1.PerconaXtraDBClusterSpec{
@@ -66,13 +117,17 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 						},
 					},
 				},
-				Size: 3,
+				Size:            3,
+				LivenessProbes:  defaultPXCLivenessProbe(),
+				ReadinessProbes: defaultPXCReadinessProbe(),
 			},
 		},
 		HAProxy: &pxcv1.HAProxySpec{
 			PodSpec: pxcv1.PodSpec{
-				Enabled: true,
-				Size:    2,
+				Enabled:         true,
+				Size:            2,
+				LivenessProbes:  defaultHAProxyLivenessProbe(),
+				ReadinessProbes: defaultHAProxyReadinessProbe(),
 			},
 		},
 	}
