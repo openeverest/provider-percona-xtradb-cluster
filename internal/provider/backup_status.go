@@ -9,6 +9,8 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
+	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -17,10 +19,16 @@ import (
 
 // Reasons published on InstanceBackupStoragePITRStatus.
 const (
-	pitrReasonWindowAvailable = "WindowAvailable"
-	pitrReasonNoBackups       = "NoRestorableBackup"
-	pitrReasonBinlogGap       = "BinlogGapDetected"
+	pitrReasonWindowAvailable       = "WindowAvailable"
+	pitrReasonNoBackups             = "NoRestorableBackup"
+	pitrReasonBinlogGap             = "BinlogGapDetected"
+	pitrReasonCollectorCrashLooping = "CollectorCrashLooping"
 )
+
+// pitrCollectorContainerName is the container the operator's binlog-collector
+// Deployment runs the collector in (see binlogcollector.GetDeployment
+// upstream).
+const pitrCollectorContainerName = "pitr"
 
 var _ controller.InstanceBackupStatusReporter = (*PXCProvider)(nil)
 
@@ -47,16 +55,72 @@ func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]corev1alph
 		return nil, fmt.Errorf("list Backups for instance: %w", err)
 	}
 
+	var crashLoop *corev1alpha1.InstanceBackupStoragePITRStatus
+	if pitrEnabledOnAnyStorage(in.Spec.Backup.Storages) {
+		pods := &corev1.PodList{}
+		cr := &pxcv1.PerconaXtraDBCluster{ObjectMeta: metav1.ObjectMeta{Name: in.Name}}
+		if err := c.Client().List(c.Context(), pods, client.InNamespace(in.Namespace), client.MatchingLabels(naming.LabelsPITR(cr))); err != nil {
+			return nil, fmt.Errorf("list binlog collector pods: %w", err)
+		}
+		crashLoop = collectorCrashLoopStatus(pods.Items)
+	}
+
 	out := make([]corev1alpha1.InstanceBackupStorageStatus, 0, len(in.Spec.Backup.Storages))
 	for _, storage := range in.Spec.Backup.Storages {
 		entry := corev1alpha1.InstanceBackupStorageStatus{Name: storage.StorageRef.Name}
 		if storage.PITR != nil && storage.PITR.Enabled {
-			earliestBase := earliestInstanceBackup(v2Backups, storage.StorageRef.Name)
-			entry.PITR = pitrWindow(collectStorageBackups(opBackups.Items, in.Name, storage.StorageRef.Name), earliestBase)
+			switch {
+			case crashLoop != nil:
+				entry.PITR = crashLoop
+			default:
+				earliestBase := earliestInstanceBackup(v2Backups, storage.StorageRef.Name)
+				entry.PITR = pitrWindow(collectStorageBackups(opBackups.Items, in.Name, storage.StorageRef.Name), earliestBase)
+			}
 		}
 		out = append(out, entry)
 	}
 	return out, nil
+}
+
+// pitrEnabledOnAnyStorage reports whether at least one storage has PITR
+// enabled, so BackupStorageStatuses only lists the binlog collector's pods
+// when it would use the result.
+func pitrEnabledOnAnyStorage(storages []corev1alpha1.InstanceBackupStorage) bool {
+	for _, storage := range storages {
+		if storage.PITR != nil && storage.PITR.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+// collectorCrashLoopStatus reports a crash-looping pitr collector container
+// among pods (the operator's binlog-collector Deployment, which the Instance
+// shares across its PITR-enabled storage, since PXC only ever runs PITR on
+// one), or nil when none of them has one.
+//
+// A crash-looping collector uploads no new binlogs: status.latestRestorableTime
+// on the operator's backups then simply stops advancing, so pitrWindow would
+// go on reporting a window that looks healthy, just increasingly stale,
+// without this check.
+func collectorCrashLoopStatus(pods []corev1.Pod) *corev1alpha1.InstanceBackupStoragePITRStatus {
+	for i := range pods {
+		pod := &pods[i]
+		for _, cs := range pod.Status.ContainerStatuses {
+			if cs.Name != pitrCollectorContainerName || cs.State.Waiting == nil || cs.State.Waiting.Reason != "CrashLoopBackOff" {
+				continue
+			}
+			return &corev1alpha1.InstanceBackupStoragePITRStatus{
+				State:  corev1alpha1.PITRStateUnavailable,
+				Reason: pitrReasonCollectorCrashLooping,
+				Message: fmt.Sprintf(
+					"The pitr binlog collector pod %s is crash looping (%d restarts); binlog uploads have stopped",
+					pod.Name, cs.RestartCount,
+				),
+			}
+		}
+	}
+	return nil
 }
 
 // earliestInstanceBackup returns the completion time of the oldest Succeeded
