@@ -15,6 +15,9 @@
 package provider
 
 import (
+	"regexp"
+	"strings"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -181,6 +184,29 @@ var (
 	pxcMemLarge  = resource.MustParse("32Gi")
 )
 
+// singleNodeSuspectTimeout is the evs.suspect_timeout applied to single-node
+// clusters, overriding the (much larger) per-size default below. On a
+// multi-node cluster a long suspect_timeout avoids evicting a node over a
+// transient network blip; on a single-node cluster there is no other node to
+// weigh against, so the only effect of a long timeout is that writes stay
+// blocked until a dead peer (e.g. a backup Job's garbd, which joins the
+// cluster to take the SST and can crash on exit) is evicted from the view.
+// PT5S is Galera's own upstream default for evs.suspect_timeout, so it is
+// known-valid and keeps any such outage down to a few seconds instead of up
+// to a minute.
+const singleNodeSuspectTimeout = "PT5S"
+
+var suspectTimeoutPattern = regexp.MustCompile(`evs\.suspect_timeout=PT[0-9.]+S;?`)
+
+// withSingleNodeSuspectTimeout rewrites (or, if absent, injects) the
+// evs.suspect_timeout wsrep provider option in cfg to singleNodeSuspectTimeout.
+func withSingleNodeSuspectTimeout(cfg string) string {
+	if suspectTimeoutPattern.MatchString(cfg) {
+		return suspectTimeoutPattern.ReplaceAllString(cfg, "evs.suspect_timeout="+singleNodeSuspectTimeout+";")
+	}
+	return strings.Replace(cfg, "wsrep-provider-options = ", "wsrep-provider-options = evs.suspect_timeout="+singleNodeSuspectTimeout+";", 1)
+}
+
 func memoryLimitOrRequest(resources *corev1.ResourceRequirements) resource.Quantity {
 	if resources == nil {
 		return resource.Quantity{}
@@ -196,17 +222,26 @@ func memoryLimitOrRequest(resources *corev1.ResourceRequirements) resource.Quant
 
 // defaultConfigurationForEngine picks a my.cnf preset from replica count and
 // engine memory. Small/medium/large assume 2Gi / 8Gi / 32Gi; anything smaller
-// gets tiny so the buffer pool fits the pod.
+// gets tiny so the buffer pool fits the pod. For single-node clusters the
+// evs.suspect_timeout is additionally shortened: a backup's garbd joins and
+// then leaves the cluster to take its SST, and if it crashes on exit instead
+// of leaving cleanly (a known upstream Galera arbitrator issue), the sole PXC
+// node blocks writes until it times the dead peer out of its view.
 func defaultConfigurationForEngine(replicas int32, resources *corev1.ResourceRequirements) string {
 	mem := memoryLimitOrRequest(resources)
+	var cfg string
 	switch {
 	case replicas != 1 && replicas != 3 && mem.Cmp(pxcMemLarge) >= 0:
-		return pxcConfigSizeLarge
+		cfg = pxcConfigSizeLarge
 	case replicas == 3 && mem.Cmp(pxcMemMedium) >= 0:
-		return pxcConfigSizeMedium
+		cfg = pxcConfigSizeMedium
 	case mem.Cmp(pxcMemSmall) >= 0:
-		return pxcConfigSizeSmall
+		cfg = pxcConfigSizeSmall
 	default:
-		return pxcConfigSizeTiny
+		cfg = pxcConfigSizeTiny
 	}
+	if replicas == 1 {
+		cfg = withSingleNodeSuspectTimeout(cfg)
+	}
+	return cfg
 }
