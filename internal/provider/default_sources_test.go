@@ -75,7 +75,12 @@ func defaultPreset(t *testing.T) corev1alpha1.ClusterInstancePresetSpec {
 
 	var found []corev1alpha1.ClusterInstancePresetSpec
 	for _, p := range values.Presets {
-		if p.Enabled && p.Default && p.Spec.Topology != nil && p.Spec.Topology.Type == "cluster" {
+		if !p.Enabled || !p.Default {
+			continue
+		}
+		require.NotNil(t, p.Spec.Topology, "default preset %s names its topology", p.Name)
+		require.NotEmpty(t, p.Spec.Topology.Type, "default preset %s names its topology", p.Name)
+		if p.Spec.Topology.Type == "cluster" {
 			found = append(found, p.Spec)
 		}
 	}

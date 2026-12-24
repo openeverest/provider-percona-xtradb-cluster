@@ -112,7 +112,7 @@ provider:
 # ClusterInstancePresetSpec); the shortName prefixes its name. 'default: true'
 # labels it openeverest.io/default-preset: "true", the preset clients pick
 # for this provider and topology unless told otherwise; mark at most one per
-# topology.
+# topology, and set its spec.topology.type.
 presets:
   - name: cluster
     enabled: true
