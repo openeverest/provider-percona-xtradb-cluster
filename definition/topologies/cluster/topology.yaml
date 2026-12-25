@@ -390,7 +390,7 @@ ui:
           fieldParams:
             label: "Data on deletion"
             helperText: "Whether the data volumes are kept or deleted when the instance is deleted. Kept volumes are reused by a new instance with the same name and namespace."
-            defaultValue: "Retain"
+            defaultValue: "Delete"
             options:
               - label: "Keep (Retain)"
                 value: "Retain"

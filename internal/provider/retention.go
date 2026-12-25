@@ -27,6 +27,7 @@ import (
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/components"
@@ -38,18 +39,19 @@ import (
 // retained data cannot be started again.
 var pvcFinalizers = []string{naming.FinalizerDeletePxcPvc, naming.FinalizerDeleteProxysqlPvc}
 
-// deletesVolumes reports whether the Instance asks for its volumes to be
-// deleted with it. Anything but an explicit Delete retains them.
+// deletesVolumes reports whether the Instance's volumes are deleted with it:
+// unless it asks to retain them. A value that cannot be read keeps the data.
 func deletesVolumes(instance *corev1alpha1.Instance) bool {
 	raw := instance.Spec.Components[common.ComponentEngine].Parameters
 	if raw == nil {
-		return false
+		return true
 	}
 	params := components.PXCParameters{}
 	if err := json.Unmarshal(raw.Raw, &params); err != nil {
 		return false
 	}
-	return strings.EqualFold(params.StorageReclaimPolicy, common.StorageReclaimPolicyDelete)
+	return params.StorageReclaimPolicy == "" ||
+		strings.EqualFold(params.StorageReclaimPolicy, common.StorageReclaimPolicyDelete)
 }
 
 // clusterFinalizers are the finalizers the provider applies to the cluster.
@@ -75,12 +77,16 @@ func syncPVCFinalizers(c *controller.Context) (*pxcv1.PerconaXtraDBCluster, erro
 		return nil, fmt.Errorf("get PerconaXtraDBCluster: %w", err)
 	}
 
+	remove := !deletesVolumes(c.Instance())
+	// A cluster being deleted takes no new finalizers, and only its own
+	// Instance may still call the deletion of its volumes off: a new one of
+	// the same name must not.
+	if !pxc.DeletionTimestamp.IsZero() && (!remove || !metav1.IsControlledBy(pxc, c.Instance())) {
+		return pxc, nil
+	}
+
 	base := pxc.DeepCopy()
-	if deletesVolumes(c.Instance()) {
-		// The API server rejects new finalizers on an object being deleted.
-		if !pxc.DeletionTimestamp.IsZero() {
-			return pxc, nil
-		}
+	if !remove {
 		for _, f := range pvcFinalizers {
 			if !slices.Contains(pxc.Finalizers, f) {
 				pxc.Finalizers = append(pxc.Finalizers, f)

@@ -77,8 +77,8 @@ spec:
             storageReclaimPolicy:
               description: |-
                 StorageReclaimPolicy controls what happens to the data volumes (PXC and
-                ProxySQL) when the Instance is deleted. One of "Retain" (default) or
-                "Delete". Retained volumes are reused by a new Instance with the same
+                ProxySQL) when the Instance is deleted. One of "Delete" (default) or
+                "Retain". Retained volumes are reused by a new Instance with the same
                 name in the same namespace.
               type: string
           type: object
@@ -356,7 +356,7 @@ spec:
                 required: true
             storageReclaimPolicy:
               fieldParams:
-                defaultValue: Retain
+                defaultValue: Delete
                 helperText: Whether the data volumes are kept or deleted when the instance is deleted. Kept volumes are reused by a new instance with the same name and namespace.
                 label: Data on deletion
                 options:

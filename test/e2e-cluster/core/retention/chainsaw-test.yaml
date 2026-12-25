@@ -1,7 +1,8 @@
 ---
-# Data retention on a real cluster: deleting an Instance keeps its volumes and
-# passwords by default, a new Instance of the same name starts on them, and
-# storageReclaimPolicy Delete, set on the running Instance, removes them.
+# Data retention on a real cluster: with storageReclaimPolicy Retain, set on the
+# running Instance, deleting it keeps its volumes and passwords and a new
+# Instance of the same name starts on them; with the policy unset again they are
+# removed.
 # Requires a running PXC operator (`make deploy-provider-e2e`).
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
@@ -35,6 +36,29 @@ spec:
               kubectl -n "${NAMESPACE}" get events --sort-by=.lastTimestamp | tail -50
               kubectl -n "${NAMESPACE}" describe instance/pxc-ret || true
 
+    - name: opt-into-retain
+      try:
+        - assert:
+            resource:
+              apiVersion: pxc.percona.com/v1
+              kind: PerconaXtraDBCluster
+              metadata:
+                name: pxc-ret
+                (contains(finalizers, 'percona.com/delete-pxc-pvc')): true
+                (contains(finalizers, 'percona.com/delete-proxysql-pvc')): true
+        - script:
+            content: |
+              kubectl patch instance pxc-ret -n "${NAMESPACE}" --type=merge \
+                -p '{"spec":{"components":{"engine":{"parameters":{"storageReclaimPolicy":"Retain"}}}}}'
+        - assert:
+            resource:
+              apiVersion: pxc.percona.com/v1
+              kind: PerconaXtraDBCluster
+              metadata:
+                name: pxc-ret
+                (contains(finalizers, 'percona.com/delete-pxc-pvc')): false
+                (contains(finalizers, 'percona.com/delete-proxysql-pvc')): false
+
     - name: write-data-through-proxysql
       try:
         - script:
@@ -66,7 +90,7 @@ spec:
     - name: recreate-on-retained-data
       try:
         - apply:
-            file: instance.yaml
+            file: instance-retain.yaml
         - assert:
             timeout: 15m
             file: ready.yaml
@@ -91,12 +115,12 @@ spec:
               kubectl -n "${NAMESPACE}" logs pod/pxc-ret-pxc-0 -c pxc --tail=80 || true
               kubectl -n "${NAMESPACE}" logs pod/pxc-ret-proxysql-0 -c proxysql --tail=80 || true
 
-    - name: opt-into-delete
+    - name: back-to-the-default
       try:
         - script:
             content: |
               kubectl patch instance pxc-ret -n "${NAMESPACE}" --type=merge \
-                -p '{"spec":{"components":{"engine":{"parameters":{"storageReclaimPolicy":"Delete"}}}}}'
+                -p '{"spec":{"components":{"engine":{"parameters":{"storageReclaimPolicy":null}}}}}'
         - assert:
             resource:
               apiVersion: pxc.percona.com/v1

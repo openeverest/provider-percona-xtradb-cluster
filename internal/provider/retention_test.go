@@ -72,9 +72,9 @@ func TestSyncPVCFinalizers(t *testing.T) {
 		have   []string
 		want   []string
 	}{
-		{name: "default drops what earlier releases set", have: []string{pods, naming.FinalizerDeletePxcPvc, other}, want: []string{pods, other}},
-		{name: "Retain", policy: "Retain", have: []string{naming.FinalizerDeleteProxysqlPvc, pods}, want: []string{pods}},
+		{name: "unset deletes", have: []string{pods, naming.FinalizerDeletePxcPvc}, want: []string{pods, naming.FinalizerDeletePxcPvc, naming.FinalizerDeleteProxysqlPvc}},
 		{name: "Delete", policy: "Delete", have: []string{pods}, want: []string{pods, naming.FinalizerDeletePxcPvc, naming.FinalizerDeleteProxysqlPvc}},
+		{name: "Retain drops foreign-owned ones", policy: "Retain", have: []string{naming.FinalizerDeleteProxysqlPvc, pods, naming.FinalizerDeletePxcPvc, other}, want: []string{pods, other}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,13 +101,26 @@ func TestSyncWaitsForTerminatingCluster(t *testing.T) {
 	assert.True(t, controller.IsWaitError(err), "got %v", err)
 }
 
+func TestRetainLeavesAnotherInstancesDeletionAlone(t *testing.T) {
+	cluster := existingCluster(naming.FinalizerDeletePxcPvc)
+	cluster.DeletionTimestamp = &metav1.Time{Time: metav1.Now().Time}
+	c, cl := retentionContext(t, "Retain", cluster)
+
+	err := SyncPXC(c)
+
+	assert.True(t, controller.IsWaitError(err), "got %v", err)
+	got := &pxcv1.PerconaXtraDBCluster{}
+	require.NoError(t, cl.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: "db"}, got))
+	assert.Equal(t, []string{naming.FinalizerDeletePxcPvc}, got.Finalizers)
+}
+
 func TestSyncAppliesPolicyDuringRestore(t *testing.T) {
 	restore := &backupv1alpha1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns"},
 		Spec:       backupv1alpha1.RestoreSpec{InstanceRef: apicommon.ObjectRef{Name: "db"}},
 		Status:     backupv1alpha1.RestoreStatus{State: backupv1alpha1.RestoreStateRunning},
 	}
-	c, cl := retentionContext(t, "", existingCluster(naming.FinalizerDeletePxcPvc), restore)
+	c, cl := retentionContext(t, "Retain", existingCluster(naming.FinalizerDeletePxcPvc), restore)
 
 	require.NoError(t, SyncPXC(c))
 
@@ -137,7 +150,7 @@ func TestCheckRetainedCredentials(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c, _ := retentionContext(t, "", append(tt.objs, target.DeepCopy())...)
+			c, _ := retentionContext(t, "Retain", append(tt.objs, target.DeepCopy())...)
 			c.Instance().Spec.DataSource = &backupv1alpha1.DataSource{Type: backupv1alpha1.DataSourceTypeBackup}
 			c.Instance().Spec.UserSecretRef = &apicommon.SecretRef{Name: "source"}
 

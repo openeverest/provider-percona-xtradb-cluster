@@ -116,7 +116,7 @@ helm uninstall provider-percona-xtradb-cluster --namespace everest-system
 ```
 
 Uninstalling the chart does **not** delete running `Instance` resources or their data.
-Deleting an `Instance` keeps its volumes too, by default — see [Data retention](#data-retention).
+Deleting an `Instance` does delete its data, unless it asks to keep it — see [Data retention](#data-retention).
 
 ## Usage
 
@@ -260,7 +260,7 @@ The technology-specific knobs worth knowing about:
 | Parameter | Applies to | Purpose |
 |---|---|---|
 | `configuration` | `engine` | Raw `my.cnf` configuration passed to the operator. Rejected if it sets `innodb_buffer_pool_size` bigger than the engine's own memory limit (or request, absent a limit): the cluster itself can run like that, since InnoDB only grows into the buffer pool lazily, but a restore's prepare job allocates it upfront and gets OOMKilled by it. |
-| `storageReclaimPolicy` | `engine` | `Retain` (default) or `Delete` — see [Data retention](#data-retention). |
+| `storageReclaimPolicy` | `engine` | `Delete` (default) or `Retain` — see [Data retention](#data-retention). |
 | `tls` | instance-wide (`spec.parameters.tls`) | TLS mode and certificate source — see [TLS](#tls) |
 
 ### Data retention
@@ -271,8 +271,8 @@ any time.
 
 | Value | Behaviour |
 |---|---|
-| `Retain` (default) | The PVCs are kept, along with the Secrets `everest-secrets-<name>` and `internal-<name>` that hold the database passwords. |
-| `Delete` | The PVCs and those Secrets are deleted with the Instance. |
+| `Delete` (default) | The PVCs are deleted with the Instance, along with the Secrets `everest-secrets-<name>` and `internal-<name>` that hold the database passwords. |
+| `Retain` | The PVCs and those Secrets are kept. |
 
 ```yaml
 spec:
@@ -280,14 +280,14 @@ spec:
     engine:
       type: pxc
       parameters:
-        storageReclaimPolicy: Delete
+        storageReclaimPolicy: Retain
 ```
 
-A new Instance with the same name in the same namespace starts on the retained volumes.
+With `Retain`, a new Instance with the same name in the same namespace starts on the retained volumes.
 Keep the two Secrets with them: without the passwords the data cannot be started. Give it
 at least the same storage size and a MySQL version that can open the data. Such an Instance
 cannot be seeded with `spec.dataSource` from data with other passwords. To start empty,
-delete the PVCs and both Secrets first. TLS Secrets are kept under either value.
+delete the retained PVCs and both Secrets first. TLS Secrets are kept under either value.
 
 ### Monitoring
 

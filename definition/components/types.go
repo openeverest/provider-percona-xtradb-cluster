@@ -32,8 +32,8 @@ type PXCParameters struct {
 	Configuration string `json:"configuration,omitempty"`
 
 	// StorageReclaimPolicy controls what happens to the data volumes (PXC and
-	// ProxySQL) when the Instance is deleted. One of "Retain" (default) or
-	// "Delete". Retained volumes are reused by a new Instance with the same
+	// ProxySQL) when the Instance is deleted. One of "Delete" (default) or
+	// "Retain". Retained volumes are reused by a new Instance with the same
 	// name in the same namespace.
 	StorageReclaimPolicy string `json:"storageReclaimPolicy,omitempty"`
 }
