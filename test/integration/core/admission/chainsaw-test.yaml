@@ -8,7 +8,9 @@ spec:
     The provider's admission webhook: it rejects an invalid Instance with the
     field path, admits it while the provider is down, blocks an update only
     on errors the stored Instance did not already have, rejects another
-    provider's backup class, and warns about a missing user Secret.
+    provider's backup class, warns about a missing user Secret, and admits a
+    buffer pool that does not fit the memory limit only on an Instance that
+    adopts a cluster already running with it.
     The Percona operator is scaled to 0, matching other integration suites.
   # Scales the provider down, which every other test depends on.
   concurrent: false
@@ -127,6 +129,55 @@ spec:
       cleanup:
         - script:
             content: kubectl -n $NAMESPACE delete in/test-pxc-nosecret --ignore-not-found --timeout=60s
+
+    - name: admit-a-buffer-pool-the-cluster-runs
+      try:
+        # Applied by a script, not tracked by chainsaw: its own cleanup would
+        # wait for finalizers nobody removes with the operator scaled to 0.
+        - script:
+            content: kubectl apply -n $NAMESPACE -f 60-running-cluster.yaml
+        - script:
+            timeout: 1m
+            content: |
+              # The webhook reads the PerconaXtraDBCluster from the provider's
+              # cache, which may not have seen it yet.
+              for i in $(seq 1 25); do
+                if kubectl apply --dry-run=server -n $NAMESPACE -f 61-adopting-instance.yaml 2>&1 | grep -q 'already runs with it'; then
+                  exit 0
+                fi
+                sleep 2
+              done
+              kubectl apply --dry-run=server -n $NAMESPACE -f 61-adopting-instance.yaml
+              exit 1
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 62-new-instance.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].parameters.configuration')): true
+              (contains($stderr, 'does not fit the memory limit')): true
+        - script:
+            content: kubectl apply -n $NAMESPACE -f 61-adopting-instance.yaml
+            check:
+              ($error == null): true
+              (contains($stderr, 'already runs with it')): true
+        - assert:
+            file: 64-assert.yaml
+        - script:
+            content: kubectl apply -n $NAMESPACE -f 63-bigger-buffer-pool.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].parameters.configuration')): true
+      cleanup:
+        - script:
+            timeout: 2m
+            content: |
+              kubectl -n $NAMESPACE delete instance/test-pxc-bufferpool --wait=false --ignore-not-found
+              kubectl -n $NAMESPACE delete pxc.pxc.percona.com/test-pxc-bufferpool --wait=false --ignore-not-found
+              sleep 5
+              # The PXC operator is scaled to 0, so nothing processes the cluster's finalizers.
+              kubectl -n $NAMESPACE patch pxc.pxc.percona.com/test-pxc-bufferpool -p '{"metadata":{"finalizers":null}}' --type merge || true
+              kubectl -n $NAMESPACE wait --for=delete pxc.pxc.percona.com/test-pxc-bufferpool --timeout=50s || true
+              kubectl -n $NAMESPACE wait --for=delete instance/test-pxc-bufferpool --timeout=50s
 
     - name: delete-cluster
       try:

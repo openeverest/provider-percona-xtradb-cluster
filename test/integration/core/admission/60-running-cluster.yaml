@@ -1,0 +1,17 @@
+# A cluster as OpenEverest v1 leaves it below 8G of memory: its small
+# preset's 1.3Gi buffer pool under a 1G memory limit. It runs, since InnoDB
+# fills the buffer pool lazily, but a restore's prepare job would be
+# OOMKilled by it.
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: test-pxc-bufferpool
+spec:
+  pxc:
+    size: 1
+    configuration: |
+      [mysqld]
+      innodb_buffer_pool_size = 1398838681
+    resources:
+      limits:
+        memory: 1G

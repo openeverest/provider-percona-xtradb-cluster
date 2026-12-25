@@ -53,7 +53,8 @@ func main() {
 	}
 
 	// Inject the manager's client so backup imports can read the
-	// BackupStorage credentials.
+	// BackupStorage credentials, and Validate the PerconaXtraDBCluster an
+	// Instance adopts.
 	// TODO: change the way manager is configured so injection is not necessary.
 	provider.SetClient(r.GetManager().GetClient())
 
