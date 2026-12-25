@@ -313,8 +313,16 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 		out.State = backupv1alpha1.RestoreStateSucceeded
 		out.CompletedAt = opRestore.Status.CompletedAt
 		out.Message = "Restore completed"
+		// Best-effort: the operator has already restored the data, which is
+		// the outcome the client asked for. Recycling ProxySQL mitigates a
+		// separate, pre-existing race (#102); failing it would turn a
+		// successful restore into one that never reports an outcome (#102
+		// again, this time permanently, and worse - see the issue history).
+		// The annotation resyncProxySQLAfterRestore sets only on success
+		// means a failure here is retried the next time this Restore is
+		// reconciled for any other reason.
 		if err := resyncProxySQLAfterRestore(c, opRestore); err != nil {
-			return controller.RestoreExecutionStatus{}, fmt.Errorf("resync ProxySQL after restore %q: %w", opRestore.Name, err)
+			l.Error(err, "resync ProxySQL after restore", "restore", opRestore.Name)
 		}
 	case pxcv1.RestoreStarting, pxcv1.RestoreStopCluster, pxcv1.RestoreRestore, pxcv1.RestoreStartCluster, pxcv1.RestorePITR, pxcv1.RestorePrepareCluster:
 		out.State = backupv1alpha1.RestoreStateRunning
