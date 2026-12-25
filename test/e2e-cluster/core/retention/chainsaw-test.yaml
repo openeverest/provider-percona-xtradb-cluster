@@ -35,9 +35,7 @@ spec:
               kubectl -n "${NAMESPACE}" get pods,pvc,pxc.pxc.percona.com,instance -o wide
               kubectl -n "${NAMESPACE}" get events --sort-by=.lastTimestamp | tail -50
               kubectl -n "${NAMESPACE}" describe instance/pxc-ret || true
-              kubectl -n "${NAMESPACE}" get configmap -o yaml | head -150 || true
-              kubectl -n "${NAMESPACE}" exec pod/pxc-ret-pxc-0 -c pxc -- sh -c 'mysqld -V; cat /etc/my.cnf; ls -lR /etc/my.cnf.d /etc/percona-xtradb-cluster.conf.d /etc/mysql; grep -v wsrep_sst_auth /etc/mysql/node.cnf' || true
-              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-pxc-0 -c pxc --previous | grep -vE '\[Note\]|wsrep_sst_auth' | head -300 || true
+              kubectl -n "${NAMESPACE}" exec pod/pxc-ret-pxc-0 -c pxc -- sh -c 'id; env | grep -i "^MYSQL" | grep -vi pass; ls -l /etc/my.cnf /etc/my.cnf* /etc/mysql/node.cnf; cat -A /etc/my.cnf; cat /etc/mysql/conf.d/auto-config.cnf; my_print_defaults mysqld | grep -v auth; mysqld --print-defaults; mysqld --verbose --help | grep -A2 "Default options"; mysqld --verbose --help | grep -E "^(socket|wsrep-provider|admin-address|lc-messages)"' || true
 
     - name: opt-into-retain
       try:
