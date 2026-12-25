@@ -118,6 +118,7 @@ func TestConvergedCRVersion(t *testing.T) {
 		require.Len(t, pending, 1)
 		assert.Equal(t, "upgrade-to-0.3", pending[0].ApprovalToken, "token names the provider release, not operator internals")
 		assert.Equal(t, corev1alpha1.MaintenanceRollingRestart, pending[0].Severity)
+		assert.Equal(t, "Apply the new engine compatibility version (causes a brief rolling restart)", pending[0].Description)
 	})
 
 	t.Run("tolerant instance converges hands-off", func(t *testing.T) {
@@ -192,5 +193,6 @@ func TestConvergedCRVersion(t *testing.T) {
 		require.Len(t, pending, 1)
 		assert.Equal(t, corev1alpha1.MaintenanceDowntime, pending[0].Severity,
 			"a single PXC node has no failover target: the bump IS an outage")
+		assert.Equal(t, "Apply the new engine compatibility version (causes downtime while the pods restart)", pending[0].Description)
 	})
 }
