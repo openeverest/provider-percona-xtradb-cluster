@@ -205,6 +205,19 @@ func TestValidate(t *testing.T) {
 				proxyStorage("5Gi")(in)
 			},
 		},
+		{
+			name: "Delete storage reclaim policy",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"storageReclaimPolicy":"Delete"}`)}
+			}),
+		},
+		{
+			name: "unknown storage reclaim policy",
+			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"storageReclaimPolicy":"Recycle"}`)}
+			}),
+			want: []string{"spec.components[engine].parameters.storageReclaimPolicy"},
+		},
 		{name: "PITR on one storage", mutate: pitr(`{"timeBetweenUploads":60}`)},
 		{
 			name:   "PITR on two storages",

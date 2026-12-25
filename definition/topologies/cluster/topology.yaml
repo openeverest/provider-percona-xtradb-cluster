@@ -384,6 +384,18 @@ ui:
             required: true
           dataSource:
             provider: storageClasses
+        storageReclaimPolicy:
+          uiType: select
+          path: spec.components.engine.parameters.storageReclaimPolicy
+          fieldParams:
+            label: "Data on deletion"
+            helperText: "Whether the data volumes are kept or deleted when the instance is deleted. Kept volumes are reused by a new instance with the same name and namespace."
+            defaultValue: "Retain"
+            options:
+              - label: "Keep (Retain)"
+                value: "Retain"
+              - label: "Delete"
+                value: "Delete"
         configuration:
           uiType: text
           path: spec.components.engine.parameters.configuration
@@ -510,6 +522,7 @@ ui:
                 message: "Use CIDR notation, e.g. 10.0.0.0/8 or ::/0"
       componentsOrder:
         - storageClass
+        - storageReclaimPolicy
         - configuration
         - podSchedulingPolicy
         - engineExposure

@@ -144,9 +144,18 @@ jobs:
       needs_seaweedfs: true
     secrets: inherit
 
-  # e2e-cluster is not run on CI: a real PXC 8.4 pod (plus HAProxy, SeaweedFS,
-  # k3d, and operators) does not fit on a default GitHub-hosted runner
-  # (2 vCPU / 7 GiB). Run locally with `make deploy-provider-e2e` then
+  # Deleting and re-creating an Instance needs the real operator and volumes.
+  test-e2e-cluster-retention:
+    name: E2E tests
+    needs: [lint, build, verify, helm-lint]
+    uses: ./.github/workflows/e2e-cluster-test.yaml
+    with:
+      make_target: test-e2e-cluster-core-retention
+      suite: retention
+    secrets: inherit
+
+  # The rest of e2e-cluster is not run on CI: several real PXC 8.4 clusters do
+  # not fit on one GitHub-hosted runner. Run locally with `make deploy-provider-e2e` then
   # `make test-e2e-cluster`.
   # test-e2e-cluster:
   #   name: E2E tests

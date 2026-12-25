@@ -29,6 +29,9 @@ var unverifiableFields = map[string]string{
 	// nothing distinctive to observe (TestConfigureTLS covers the real
 	// values).
 	"spec.parameters.tls.mode": "closed enum reshaped into TLS.Enabled and an engine configuration directive; see TestConfigureTLS",
+	// An enum that only selects the PXC CR's finalizers: the harness's
+	// arbitrary probe string is treated as the default, Retain.
+	"spec.components.engine.parameters.storageReclaimPolicy": "only changes finalizers, and only for Delete; see TestSyncPVCFinalizers",
 	// kind only takes effect together with issuer.name (the harness probes
 	// one field at a time).
 	"spec.parameters.tls.issuer.kind": "applies only with issuer.name set; see TestConfigureTLS",

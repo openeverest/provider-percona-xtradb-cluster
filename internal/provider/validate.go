@@ -15,7 +15,9 @@
 package provider
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -23,6 +25,7 @@ import (
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
 
+	"github.com/openeverest/provider-percona-xtradb-cluster/definition/components"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 )
 
@@ -42,6 +45,7 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 			errs = append(errs, field.Invalid(enginePath.Child("replicas"), *engine.Replicas, "must be at least 1"))
 		}
 		errs = append(errs, validateEngineConfiguration(engine, enginePath)...)
+		errs = append(errs, validateStorageReclaimPolicy(engine, enginePath)...)
 	}
 
 	proxyPath := componentsPath.Key(common.ComponentProxy)
@@ -154,6 +158,21 @@ func validatePITR(backup *corev1alpha1.InstanceBackupSpec) field.ErrorList {
 // buffer pool lazily. It is a later restore, whose prepare job allocates the
 // buffer pool upfront under the same memory limit, that gets OOMKilled by
 // it.
+func validateStorageReclaimPolicy(engine corev1alpha1.ComponentSpec, path *field.Path) field.ErrorList {
+	if engine.Parameters == nil {
+		return nil
+	}
+	params := components.PXCParameters{}
+	// Decoding errors are reported by validateEngineConfiguration.
+	_ = json.Unmarshal(engine.Parameters.Raw, &params)
+	supported := []string{common.StorageReclaimPolicyRetain, common.StorageReclaimPolicyDelete}
+	policy := params.StorageReclaimPolicy
+	if policy == "" || slices.ContainsFunc(supported, func(s string) bool { return strings.EqualFold(s, policy) }) {
+		return nil
+	}
+	return field.ErrorList{field.NotSupported(path.Child("parameters", "storageReclaimPolicy"), policy, supported)}
+}
+
 func validateEngineConfiguration(engine corev1alpha1.ComponentSpec, path *field.Path) field.ErrorList {
 	cfg, err := engineConfigurationFromComponent(engine)
 	if err != nil {
@@ -178,4 +197,3 @@ func validateEngineConfiguration(engine corev1alpha1.ComponentSpec, path *field.
 		),
 	)}
 }
-
