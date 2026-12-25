@@ -63,12 +63,20 @@ spec:
     - name: write-data-through-proxysql
       try:
         - script:
+            timeout: 300s
             content: |
               get() { kubectl get -n "${NAMESPACE}" secret/pxc-ret-conn -o jsonpath="{.data.$1}" | base64 --decode; }
               HOST="$(get host)"; USER="$(get username)"; PASS="$(get password)"
               kubectl create configmap before -n "${NAMESPACE}" --from-literal=password-hash="$(printf %s "$PASS" | sha256sum | cut -d' ' -f1)"
-              kubectl exec mysql-client -n "${NAMESPACE}" -- mysql --get-server-public-key -h "$HOST" -P 3306 -u "$USER" -p"$PASS" -e \
-                "CREATE DATABASE e2e; CREATE TABLE e2e.test(id varchar(64) primary key); INSERT INTO e2e.test(id) VALUES ('openeverest');"
+              sql() { kubectl exec mysql-client -n "${NAMESPACE}" -- mysql --get-server-public-key -h "$HOST" -P 3306 -u "$USER" -p"$PASS" -e "$1"; }
+              # ProxySQL learns the users a little after the cluster is ready.
+              for i in $(seq 1 48); do sql "SELECT 1" && break; sleep 5; done
+              sql "CREATE DATABASE e2e; CREATE TABLE e2e.test(id varchar(64) primary key); INSERT INTO e2e.test(id) VALUES ('openeverest');"
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-proxysql-0 -c proxysql --tail=40 || true
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-proxysql-0 -c proxysql-monit --tail=60 || true
 
     - name: delete-keeps-volumes-and-secrets
       try:
@@ -96,14 +104,14 @@ spec:
             timeout: 15m
             file: ready.yaml
         - script:
-            timeout: 180s
+            timeout: 300s
             content: |
               get() { kubectl get -n "${NAMESPACE}" secret/pxc-ret-conn -o jsonpath="{.data.$1}" | base64 --decode; }
               HOST="$(get host)"; USER="$(get username)"; PASS="$(get password)"
               HASH="$(printf %s "$PASS" | sha256sum | cut -d' ' -f1)"
               test "$HASH" = "$(kubectl get configmap before -n "${NAMESPACE}" -o jsonpath='{.data.password-hash}')" || { echo "password changed"; exit 1; }
               # ProxySQL may need a moment to see the node again.
-              for i in $(seq 1 30); do
+              for i in $(seq 1 48); do
                 kubectl exec mysql-client -n "${NAMESPACE}" -- mysql --get-server-public-key -h "$HOST" -P 3306 -u "$USER" -p"$PASS" -N -e "SELECT id FROM e2e.test" | grep -qx openeverest && exit 0
                 sleep 5
               done
