@@ -8,10 +8,12 @@ spec:
     PerconaXtraDBCluster.spec.crVersion against a real PXC operator: a new
     cluster leaves crVersion unset for the operator to pin to its own
     version; an existing cluster whose crVersion lags the running operator
-    keeps it and surfaces a pending RollingRestart maintenance action rather
-    than being upgraded silently; once that action is approved, the provider
-    raises crVersion to the operator's version (which rolls the cluster one
-    node at a time).
+    keeps it and surfaces a pending maintenance action rather than being
+    upgraded silently. The cluster has a single PXC node and a single HAProxy
+    pod, so there is nothing to fail over to while they restart and the action
+    must be classified Downtime, not RollingRestart. Once that action is
+    approved, the provider raises crVersion to the operator's version (which
+    rolls the cluster one node at a time).
   catch:
     - script:
         content: kubectl -n $NAMESPACE get instance,pxc.pxc.percona.com -o yaml
@@ -61,6 +63,7 @@ spec:
     - name: downgraded-crversion-requests-maintenance
       try:
         - script:
+            timeout: 120s
             content: |
               set -e
               # Simulate a cluster whose CR fell behind the running operator
@@ -91,11 +94,13 @@ spec:
               for i in $(seq 1 30); do
                 SEVERITY="$(kubectl get instance/pxc-crversion -n "${NAMESPACE}" \
                   -o jsonpath='{.status.pendingMaintenance[0].severity}' 2>/dev/null || true)"
-                [ "${SEVERITY}" = "RollingRestart" ] && break
+                [ -n "${SEVERITY}" ] && break
                 sleep 2
               done
               echo "pendingMaintenance severity=${SEVERITY}"
-              test "${SEVERITY}" = "RollingRestart"
+              # A single PXC node has no failover target: the bump must be
+              # classified as an outage, not a brief blip.
+              test "${SEVERITY}" = "Downtime"
 
               TOKEN="$(kubectl get instance/pxc-crversion -n "${NAMESPACE}" \
                 -o jsonpath='{.status.pendingMaintenance[0].approvalToken}')"
