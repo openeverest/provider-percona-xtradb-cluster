@@ -24,8 +24,13 @@ package provider
 // =============================================================================
 // Allow managing connection and PMM Secrets in tenant namespaces.
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch;delete
-// Allow the runtime to report on the component pods in the Instance status.
-// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// Allow the runtime to report on the component pods in the Instance status,
+// and to recycle ProxySQL's pod after a restore invalidates its persisted
+// state (openeverest/provider-percona-xtradb-cluster#102).
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;delete
+// Allow deleting ProxySQL's PersistentVolumeClaim alongside its pod for the
+// same reason: the StatefulSet recreates both from scratch.
+// +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=delete
 // Allow tracking rollouts: an Instance has converged only once the cluster's
 // StatefulSets run their latest pod template.
 // +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=list;watch

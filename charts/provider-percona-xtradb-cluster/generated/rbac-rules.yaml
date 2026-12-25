@@ -9,8 +9,15 @@
 - apiGroups:
     - ""
   resources:
+    - persistentvolumeclaims
+  verbs:
+    - delete
+- apiGroups:
+    - ""
+  resources:
     - pods
   verbs:
+    - delete
     - get
     - list
     - watch
