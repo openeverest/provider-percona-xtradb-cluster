@@ -346,6 +346,17 @@ func SyncPXC(c *controller.Context) error {
 	} else {
 		pxc.Spec.PXC.Configuration = defaultConfigurationForEngine(nodes, engine.Resources)
 	}
+	// A single-node cluster's backup Job runs garbd to join the cluster and
+	// take the SST, and if garbd crashes on exit instead of leaving cleanly
+	// (a known upstream Galera arbitrator issue), the sole PXC node blocks
+	// writes until it times the dead peer out of its view. Shorten the
+	// timeout regardless of where the configuration came from: an explicit
+	// engine configuration still carries this risk, and an Instance adopted
+	// from a v1 cluster always sets one, inherited from v1's preset rather
+	// than chosen by the user.
+	if nodes == 1 {
+		pxc.Spec.PXC.Configuration = withSingleNodeSuspectTimeout(pxc.Spec.PXC.Configuration)
+	}
 
 	tls, err := tlsParameters(c.Instance())
 	if err != nil {

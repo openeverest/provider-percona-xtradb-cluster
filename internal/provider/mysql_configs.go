@@ -201,11 +201,20 @@ var suspectTimeoutPattern = regexp.MustCompile(`evs\.suspect_timeout=PT[0-9.]+S;
 
 // withSingleNodeSuspectTimeout rewrites (or, if absent, injects) the
 // evs.suspect_timeout wsrep provider option in cfg to singleNodeSuspectTimeout.
+// cfg need not come from one of this file's own presets: it may equally be
+// an explicit engine configuration carried by the Instance, including one
+// adopted unchanged from an Everest v1 Instance.
 func withSingleNodeSuspectTimeout(cfg string) string {
 	if suspectTimeoutPattern.MatchString(cfg) {
 		return suspectTimeoutPattern.ReplaceAllString(cfg, "evs.suspect_timeout="+singleNodeSuspectTimeout+";")
 	}
-	return strings.Replace(cfg, "wsrep-provider-options = ", "wsrep-provider-options = evs.suspect_timeout="+singleNodeSuspectTimeout+";", 1)
+	if strings.Contains(cfg, "wsrep-provider-options = ") {
+		return strings.Replace(cfg, "wsrep-provider-options = ", "wsrep-provider-options = evs.suspect_timeout="+singleNodeSuspectTimeout+";", 1)
+	}
+	// No wsrep-provider-options line at all: append one rather than leave
+	// the engine's (or Galera's own, much larger) default in effect.
+	cfg = strings.TrimRight(cfg, "\n")
+	return cfg + "\nwsrep-provider-options = evs.suspect_timeout=" + singleNodeSuspectTimeout + ";\n"
 }
 
 func memoryLimitOrRequest(resources *corev1.ResourceRequirements) resource.Quantity {

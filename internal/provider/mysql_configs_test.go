@@ -54,7 +54,30 @@ func TestWithSingleNodeSuspectTimeout(t *testing.T) {
 		assert.NotContains(t, out, "evs.suspect_timeout=PT60S")
 		// Applying it twice must not duplicate the option.
 		assert.Equal(t, 1, strings.Count(out, "evs.suspect_timeout="))
+		out2 := withSingleNodeSuspectTimeout(out)
+		assert.Equal(t, out, out2)
 	}
+
+	t.Run("v1-style explicit configuration carrying its own PT45S", func(t *testing.T) {
+		t.Parallel()
+		// What an Instance adopted from an Everest v1 Instance carries as
+		// its explicit engine configuration: v1's own preset, picked by a
+		// different rule than this provider's, but still an ini-style
+		// my.cnf with a wsrep-provider-options line.
+		v1Cfg := "[mysqld]\nmax_connections = 100\n" +
+			"wsrep-provider-options = gcache.size=128M;evs.suspect_timeout=PT45S;pc.recovery=true;\n"
+		out := withSingleNodeSuspectTimeout(v1Cfg)
+		assert.Contains(t, out, "evs.suspect_timeout=PT5S")
+		assert.NotContains(t, out, "evs.suspect_timeout=PT45S")
+		assert.Contains(t, out, "gcache.size=128M")
+	})
+
+	t.Run("no wsrep-provider-options line at all", func(t *testing.T) {
+		t.Parallel()
+		out := withSingleNodeSuspectTimeout("[mysqld]\nmax_connections = 100\n")
+		assert.Contains(t, out, "wsrep-provider-options = evs.suspect_timeout=PT5S;")
+		assert.Contains(t, out, "max_connections = 100")
+	})
 }
 
 func TestBufferPoolSize(t *testing.T) {
