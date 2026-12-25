@@ -1,13 +1,5 @@
 # Percona XtraDB Cluster Provider
 
-> [!WARNING]
-> **Pre-alpha.** OpenEverest v2 and this provider are under active development. CRD schemas,
-> chart values and defaults change frequently, including in breaking ways, and there is no
-> supported upgrade path between versions yet. Not for production use.
-
-<!-- Remove the pre-alpha banner and the status badge at v2 GA. -->
-
-[![Status](https://img.shields.io/badge/status-pre--alpha-orange)](https://github.com/openeverest/openeverest)
 [![CI](https://github.com/openeverest/provider-percona-xtradb-cluster/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/openeverest/provider-percona-xtradb-cluster/actions/workflows/ci.yaml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/openeverest/provider-percona-xtradb-cluster.svg)](https://pkg.go.dev/github.com/openeverest/provider-percona-xtradb-cluster)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
@@ -48,7 +40,7 @@ manages pods directly — all lifecycle work is delegated to the operator.
 
 | provider-percona-xtradb-cluster | OpenEverest | Percona Operator for MySQL | Kubernetes |
 |---|---|---|---|
-| `0.6.x` | `2.0.0-alpha.2` | `1.20.x` | `1.32` – `1.34` |
+| `0.6.x` | `2.0.0-alpha.2` | `1.20.x` | `1.35`+ |
 | `0.5.x` | `2.0.0-alpha.1` | `1.20.x` | `1.32` – `1.34` |
 | `0.4.x` | `2.0.0-dev.4` | `1.20.x` | `1.30` – `1.34` |
 | `0.3.x` | `2.0.0-dev.4` | `1.20.x` | `1.30` – `1.34` |
