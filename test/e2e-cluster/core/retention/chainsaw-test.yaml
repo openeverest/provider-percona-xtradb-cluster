@@ -35,6 +35,10 @@ spec:
               kubectl -n "${NAMESPACE}" get pods,pvc,pxc.pxc.percona.com,instance -o wide
               kubectl -n "${NAMESPACE}" get events --sort-by=.lastTimestamp | tail -50
               kubectl -n "${NAMESPACE}" describe instance/pxc-ret || true
+              kubectl -n "${NAMESPACE}" describe pod/pxc-ret-pxc-0 || true
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-pxc-0 -c pxc --previous --tail=150 || true
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-pxc-0 -c pxc --tail=100 || true
+              kubectl -n "${NAMESPACE}" exec pod/pxc-ret-pxc-0 -c pxc -- sh -c 'tail -n 150 /var/lib/mysql/*.log; ls -la /var/lib/mysql' || true
 
     - name: opt-into-retain
       try:
