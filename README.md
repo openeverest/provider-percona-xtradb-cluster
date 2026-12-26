@@ -174,8 +174,9 @@ Rules for setting them:
 - Set `engine.resources` must include `limits.memory`, so the PXC nodes never run without a memory limit by accident. No request may exceed its limit.
 - Without a memory limit the PXC nodes get a minimal `my.cnf` (a 128M buffer pool); with one, it is sized from the limit.
 - A `proxysql` proxy whose memory is bounded needs at least 1G: its memory limit, or its memory request when it sets no limit. HAProxy's sizing, such as the preset's 200Mi, is too small for it. Without either, ProxySQL may use what it needs.
+- `storage.type` can only be `Persistent`, the default: the provider declares no `Ephemeral` storage, so OpenEverest refuses it. A `Persistent` storage needs a `size`, so `storage: {}` is refused.
 - `engine.storage.size` can't be below the size the volumes are provisioned with.
-- An `Instance` created before `engine.storage.size` was required may still lack it. Its volumes keep the size they have and are never resized, and it stays `Ready` with a `SpecOutdated` notice that asks for the size. `status.components[engine].storage.size` shows the size to write. A change to such an `Instance` is applied only once it sets the size.
+- An `Instance` created before `engine.storage.size` was required may still lack it. Its volumes keep the size they have and are never resized, and it stays `Ready` with a `SpecOutdated` notice that asks for the size. `status.components[engine].storage.size` shows the size to write. OpenEverest still admits a change that leaves its `storage` as it is, but applies it only once the `Instance` sets the size.
 
 Watch it come up and read the connection details:
 
