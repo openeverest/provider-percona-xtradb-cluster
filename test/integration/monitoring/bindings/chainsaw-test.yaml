@@ -129,7 +129,7 @@ spec:
             content: kubectl -n $NAMESPACE delete monitoringdestination/pmm-it --wait=false
             check:
               ($error != null): true
-              (contains($stderr, 'in use by 1 database')): true
+              (contains($stderr, 'in use by 1 instance')): true
         - script:
             content: |
               set -e
