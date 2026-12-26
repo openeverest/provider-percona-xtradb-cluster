@@ -23,6 +23,7 @@ import (
 	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
 	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -40,6 +41,7 @@ func pitrTestContext(t *testing.T, objs ...client.Object) *controller.Context {
 	scheme := runtime.NewScheme()
 	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
 	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
 
 	cl := fake.NewClientBuilder().
 		WithScheme(scheme).
@@ -132,11 +134,65 @@ func TestSelectPITRBaseBackup_PicksNewestBackupAtOrBeforeTarget(t *testing.T) {
 		succeededBackup("after-target", "db", "s3-main", now.Add(time.Hour)),
 	)
 
-	name, status := selectPITRBaseBackup(c, "team-a", "db", "s3-main", &backupv1alpha1.DataSourcePointInTime{
+	base, status := selectPITRBaseBackup(c, "team-a", "db", "s3-main", &backupv1alpha1.DataSourcePointInTime{
 		RecoveryTarget: backupv1alpha1.RecoveryTargetDate,
 		Date:           &metav1.Time{Time: now.Add(-30 * time.Minute)},
 	}, &common.TypedObjectRef{})
 	require.Nil(t, status)
-	assert.Equal(t, "newer", name)
+	assert.Equal(t, "newer", base.Name)
 }
 
+func operatorRestore(name, cluster string, createdAt time.Time) *pxcv1.PerconaXtraDBClusterRestore {
+	return &pxcv1.PerconaXtraDBClusterRestore{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "team-a", CreationTimestamp: metav1.NewTime(createdAt)},
+		Spec:       pxcv1.PerconaXtraDBClusterRestoreSpec{PXCCluster: cluster},
+	}
+}
+
+func TestPITRStreamBroken(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().Truncate(time.Second)
+	backupAt := now.Add(-3 * time.Hour)
+	restoredAt := now.Add(-2 * time.Hour)
+
+	latest := backupv1alpha1.DataSourcePointInTime{RecoveryTarget: backupv1alpha1.RecoveryTargetLatest}
+	date := func(d time.Time) backupv1alpha1.DataSourcePointInTime {
+		return backupv1alpha1.DataSourcePointInTime{
+			RecoveryTarget: backupv1alpha1.RecoveryTargetDate, Date: &metav1.Time{Time: d},
+		}
+	}
+
+	tests := []struct {
+		name     string
+		restores []client.Object
+		pitr     backupv1alpha1.DataSourcePointInTime
+		broken   bool
+	}{
+		{"no earlier restore", nil, latest, false},
+		{"latest after a restore", []client.Object{operatorRestore("r1", "db", restoredAt)}, latest, true},
+		{"date after a restore", []client.Object{operatorRestore("r1", "db", restoredAt)}, date(restoredAt.Add(time.Minute)), true},
+		{"date before the restore", []client.Object{operatorRestore("r1", "db", restoredAt)}, date(restoredAt.Add(-time.Minute)), true},
+		{"restore older than the backup", []client.Object{operatorRestore("r1", "db", backupAt.Add(-time.Minute))}, latest, false},
+		{"restore of another instance", []client.Object{operatorRestore("r1", "other", restoredAt)}, latest, false},
+		{"already started, with a later restore", []client.Object{
+			operatorRestore("this", "db", now), operatorRestore("later", "db", now.Add(time.Minute)),
+		}, latest, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			restore := &backupv1alpha1.Restore{
+				ObjectMeta: metav1.ObjectMeta{Name: "this", Namespace: "team-a"},
+				Spec: backupv1alpha1.RestoreSpec{DataSource: backupv1alpha1.DataSource{
+					Type: backupv1alpha1.DataSourceTypePointInTime, PointInTime: &tt.pitr,
+				}},
+			}
+			broken, err := pitrStreamBroken(pitrTestContext(t, tt.restores...), restore, "db",
+				succeededBackup("base", "db", "s3-main", backupAt))
+			require.NoError(t, err)
+			assert.Equal(t, tt.broken, broken != nil)
+		})
+	}
+}

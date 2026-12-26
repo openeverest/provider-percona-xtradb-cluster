@@ -71,7 +71,7 @@ Stateful workloads additionally report:
 | Storage expansion | ✅ | when the StorageClass allows volume expansion |
 | Backups (on demand) | ✅ | operator-native (`executionMode: ProviderManaged`) via Percona XtraBackup |
 | Backups (scheduled) | ✅ | per-storage schedules on `spec.backup.storages[].schedules[]` |
-| Point-in-time recovery | ✅ | one storage may enable PITR |
+| Point-in-time recovery | ✅ | one storage may enable PITR. An in-place restore closes the recovery window, so take a new backup after restoring; until it completes, `status.backup.storages[].pitr` is `Unavailable` with the reason `BackupRequired`. Keep the `Restore` until then: the provider reads from it that the older backups no longer qualify |
 | Restore | ✅ | in place, and into a new Instance via `spec.dataSource` |
 
 ## Installation
