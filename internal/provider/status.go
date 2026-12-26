@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
 	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
@@ -91,15 +92,43 @@ const (
 	// The API server refuses a write made from a stale read with this
 	// message. The operator fails its pass on one and retries at once.
 	errFragmentConflict = "Operation cannot be fulfilled"
+	// The operator reads the PITR timeline by exec'ing into the binlog
+	// collector pod. When the collector's Deployment rolls, it can pick the
+	// old pod while that pod terminates, and the exec finds no container.
+	// The next pass picks the new pod.
+	errFragmentCollectorExec     = "exec binlog collector pod"
+	errFragmentContainerNotFound = "container not found"
+	// A smart update asks the proxies which PXC node is the primary. While
+	// the proxy pods are being replaced the proxy cannot be reached: HAProxy's
+	// Service refuses the connection, and ProxySQL's headless Service has no
+	// address to resolve. The operator tries again on its next pass.
+	errFragmentPrimaryViaProxy = "get primary pod: failed to get proxy connection"
+	errFragmentRefused         = "connect: connection refused"
+	errFragmentNoSuchHost      = "no such host"
 )
 
 // transientUpstreamErrors are the operator errors that are no failure: the
-// operator carries on with its next pass. Each comes with what the cluster
-// is waiting for meanwhile.
-var transientUpstreamErrors = []struct{ fragment, wait string }{
-	{errFragmentPodWaitLimit, "Waiting for a pod to restart"},
-	{errFragmentConflict, "Waiting for the operator to retry a conflicting write"},
+// operator carries on with its next pass. An error matches an entry when its
+// message contains all of the entry's fragments. Each comes with what the
+// cluster is waiting for meanwhile.
+var transientUpstreamErrors = []struct {
+	fragments []string
+	wait      string
+}{
+	{[]string{errFragmentPodWaitLimit}, "Waiting for a pod to restart"},
+	{[]string{errFragmentConflict}, "Waiting for the operator to retry a conflicting write"},
+	{[]string{errFragmentCollectorExec, errFragmentContainerNotFound}, "Waiting for the binlog collector to restart"},
+	{[]string{errFragmentPrimaryViaProxy, errFragmentRefused}, "Waiting for the proxy pods to restart"},
+	{[]string{errFragmentPrimaryViaProxy, errFragmentNoSuchHost}, "Waiting for the proxy pods to restart"},
 }
+
+// transientErrorLimit is how long an operator error that is usually no
+// failure may last before it is reported as one. The operator records only
+// the error its first failing pass met, and keeps it until a pass succeeds,
+// so an error that lasts this long is no longer evidence of what is wrong:
+// a pass that keeps failing, for this reason or another, must surface. The
+// limit leaves room for the smart update a pass may run after the error.
+const transientErrorLimit = 10 * time.Minute
 
 // upstreamErrorReasons names the operator errors a user can act on, by a
 // fragment of their message. The first match wins.
@@ -182,7 +211,7 @@ func StatusPXC(c *controller.Context) (controller.Status, error) {
 		}
 	}
 
-	status := withDesiredReplicas(c, observe(pxc, sets, restore, failedRestore))
+	status := withDesiredReplicas(c, observe(pxc, sets, restore, failedRestore, time.Now()))
 
 	// The connection details are reported as soon as clients can connect,
 	// not only once the cluster has converged: whoever is told the database
@@ -321,8 +350,9 @@ func clusterStatefulSets(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster)
 // observe turns the PerconaXtraDBCluster object, the cluster's StatefulSets
 // and the restore in progress, if any, into the facts the provider reports.
 // failedRestore is the name latestFailedRestore found, if pause is
-// pausedOutside only because it was not asked to look further.
-func observe(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore *restoreInProgress, failedRestore string) controller.Status {
+// pausedOutside only because it was not asked to look further. now dates the
+// observation, to tell how long an operator error has lasted.
+func observe(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore *restoreInProgress, failedRestore string, now time.Time) controller.Status {
 	pause := pausedBy(pxc, restore)
 
 	var status controller.Status
@@ -350,7 +380,7 @@ func observe(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore
 	// A restore stops the cluster, and the operator fails passes for as long
 	// as it cannot reach it. Those errors come with the restore; one that
 	// outlives it is reported once the restore has ended.
-	if message, failing := upstreamError(pxc); failing && restore == nil {
+	if message, wait := upstreamError(pxc, now); message != "" && wait == "" && restore == nil {
 		// Never terminal, even for an error only a person can fix: the
 		// operator does not say which generation its error is about, so
 		// right after a fix is applied the error still showing may be the
@@ -369,7 +399,7 @@ func observe(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore
 			corev1alpha1.ReasonStorageExpansionTriggered, "Resizing the volumes of the PXC nodes to "+requestedStorage(pxc))
 	}
 
-	status.Message = waitingFor(pxc, sets, restore, pause)
+	status.Message = waitingFor(pxc, sets, restore, pause, now)
 	status.Converged = status.Message == ""
 
 	// The operator records the image the nodes run only once they all run
@@ -437,14 +467,15 @@ func wantedTLSState(pxc *pxcv1.PerconaXtraDBCluster) naming.ConditionTLSState {
 }
 
 // upstreamError returns the error the operator reports for its last pass
-// over the cluster, and whether it counts as a failure.
-func upstreamError(pxc *pxcv1.PerconaXtraDBCluster) (string, bool) {
+// over the cluster, or "" when it reports none, and what the cluster waits
+// for meanwhile if the error is no failure. wait is "" for an error that
+// counts as a failure.
+func upstreamError(pxc *pxcv1.PerconaXtraDBCluster, now time.Time) (message, wait string) {
 	if pxc.Status.Status != pxcv1.AppStateError {
-		return "", false
+		return "", ""
 	}
 	// The operator keeps the error it failed on after the messages its last
 	// complete pass recorded about the pods.
-	message := ""
 	for _, m := range slices.Backward(pxc.Status.Messages) {
 		if rest, ok := strings.CutPrefix(m, "Error: "); ok {
 			message = strings.TrimSpace(rest)
@@ -457,19 +488,51 @@ func upstreamError(pxc *pxcv1.PerconaXtraDBCluster) (string, bool) {
 	if message == "" {
 		message = "The operator reports an error without a message"
 	}
-	_, transient := transientWait(message)
-	return message, !transient
+	wait, transient := transientWait(message)
+	if !transient {
+		return message, ""
+	}
+	if since, ok := errorSince(pxc); ok && now.Sub(since) >= transientErrorLimit {
+		return message, ""
+	}
+	return message, wait
 }
 
 // transientWait returns what the cluster waits for while the operator
 // recovers from an error that is no failure, and whether message is one.
 func transientWait(message string) (string, bool) {
 	for _, known := range transientUpstreamErrors {
-		if strings.Contains(message, known.fragment) {
+		if containsAll(message, known.fragments) {
 			return known.wait, true
 		}
 	}
 	return "", false
+}
+
+func containsAll(s string, fragments []string) bool {
+	for _, f := range fragments {
+		if !strings.Contains(s, f) {
+			return false
+		}
+	}
+	return true
+}
+
+// errorSince returns when the operator's current run of failing passes
+// started. On the first failing pass it appends an error condition, stamped
+// with that time, and it appends another condition only once a pass
+// succeeds, so the latest condition dates the error. A cluster whose latest
+// condition is no error condition does not date it.
+func errorSince(pxc *pxcv1.PerconaXtraDBCluster) (time.Time, bool) {
+	conditions := pxc.Status.Conditions
+	if len(conditions) == 0 {
+		return time.Time{}, false
+	}
+	latest := conditions[len(conditions)-1]
+	if latest.Type != pxcv1.AppStateError || latest.LastTransitionTime.IsZero() {
+		return time.Time{}, false
+	}
+	return latest.LastTransitionTime.Time, true
 }
 
 // upstreamErrorReason picks the reason for an operator error from its message.
@@ -486,7 +549,7 @@ func upstreamErrorReason(message string) string {
 // for, in the operator's own words where it has any. It returns "" when
 // nothing does: the operator reports ready for the latest generation and
 // every StatefulSet has rolled out.
-func waitingFor(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore *restoreInProgress, pause pauseCause) string {
+func waitingFor(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore *restoreInProgress, pause pauseCause, now time.Time) string {
 	state := pxc.Status.Status
 	switch {
 	case pause == pausedOutside:
@@ -496,8 +559,8 @@ func waitingFor(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, rest
 	case pause == pausedForTLSToggle:
 		return fmt.Sprintf("Waiting for the operator to restart the cluster with TLS %s", wantedTLSState(pxc))
 	case state == pxcv1.AppStateError:
-		message, _ := upstreamError(pxc)
-		if wait, transient := transientWait(message); transient {
+		message, wait := upstreamError(pxc, now)
+		if wait != "" {
 			return wait
 		}
 		return "The operator reports an error: " + message
