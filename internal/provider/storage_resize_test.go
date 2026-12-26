@@ -253,7 +253,10 @@ func TestLegacyEngineStorage(t *testing.T) {
 
 func TestStorageSizeRequiredMessage(t *testing.T) {
 	t.Parallel()
-	msg := storageSizeRequiredMessage("8Gi")
+	assert.Contains(t, storageSizeRequiredMessage(), "status.components[engine].storage.size",
+		"a legacy Instance's owner is told where to read the size to write")
+
+	msg := legacyStorageSizeMessage("8Gi")
 	assert.Contains(t, msg, reasonStorageSizeRequired)
 	assert.Contains(t, msg, "Set spec.components.engine.storage.size to 8Gi")
 }

@@ -40,7 +40,6 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 	componentsPath := field.NewPath("spec", "components")
 
 	var errs field.ErrorList
-	var warnings []string
 	enginePath := componentsPath.Key(common.ComponentEngine)
 	if engine, ok := instance.Spec.Components[common.ComponentEngine]; !ok {
 		errs = append(errs, field.Required(enginePath, ""))
@@ -52,18 +51,7 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 		errs = append(errs, validateEngineConfiguration(engine, enginePath)...)
 		errs = append(errs, validateStorageReclaimPolicy(engine, enginePath)...)
 		if !hasEngineStorageSize(engine) {
-			if legacyWithoutSize(in) {
-				// The runtime records this warning as a Warning Event at
-				// reconcile, and returns it to the client at admission.
-				warnings = append(warnings, storageSizeRequiredMessage(fmt.Sprintf(
-					"the size its volumes have (kubectl get perconaxtradbcluster %s -n %s -o "+
-						"jsonpath='{.spec.pxc.volumeSpec.persistentVolumeClaim.resources.requests.storage}')",
-					in.Instance.Name, in.Instance.Namespace)))
-			} else {
-				errs = append(errs, field.Required(enginePath.Child("storage", "size"),
-					"set the size of the PXC volumes, for example 25Gi: there is no default, since it "+
-						"depends on your data. The default preset (pxc-cluster) carries one"))
-			}
+			errs = append(errs, field.Required(enginePath.Child("storage", "size"), storageSizeRequiredMessage()))
 		}
 	}
 
@@ -105,34 +93,7 @@ func (p *PXCProvider) Validate(in controller.ValidationInput) controller.Validat
 		errs = append(errs, validateTLSParameters(tls, field.NewPath("spec", "parameters", "tls"))...)
 	}
 
-	return controller.ValidationResult{Errors: errs, Warnings: warnings}
-}
-
-// legacyWithoutSize reports whether an Instance without an engine storage
-// size may keep going without one: an Instance created before the size was
-// required (spec 015, E6). Rejecting it at reconcile would stop reconciling a
-// running database, so instead Sync keeps its volumes at the size they have
-// (legacyEngineStorage), and Validate warns with StorageSizeRequired, which
-// the runtime records as a Warning Event. The Instance stays Ready.
-//
-// The runtime calls Validate with no old Instance both at create and at
-// reconcile; only a stored Instance has a resourceVersion. At an update, the
-// size may stay unset only if the stored Instance lacked it already: an
-// update that removes it is rejected, so a legacy Instance only ever loses
-// the exemption.
-//
-// LEGACY: remove with legacyEngineStorageSize once Release.minUpgradableFrom
-// passes this provider's last release built before v2.0.0.
-//
-// TODO(pxc#117): after the core bump, drop this skip and rely on core's
-// reconcile ratchet (openeverest/openeverest#4099), which keeps syncing a
-// previously synced generation and reports the validation error as a
-// non-blocking SpecOutdated notice.
-func legacyWithoutSize(in controller.ValidationInput) bool {
-	if in.Old == nil {
-		return in.Instance.ResourceVersion != ""
-	}
-	return !hasEngineStorageSize(in.Old.Spec.Components[common.ComponentEngine])
+	return controller.ValidationResult{Errors: errs}
 }
 
 var _ controller.ReferenceValidator = (*PXCProvider)(nil)

@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
@@ -474,11 +475,12 @@ func TestValidateReferencesAllowsModeChange(t *testing.T) {
 	assert.Empty(t, errs)
 }
 
-// TestValidateLegacyInstanceWithoutSize covers an Instance stored before the
-// engine storage size was required: reconciling and editing it must not
-// stop, while a new Instance without a size, or an update that removes it,
-// is rejected.
-func TestValidateLegacyInstanceWithoutSize(t *testing.T) {
+// TestValidateStorageSizeRequired covers the engine storage size, which every
+// Instance must set. Validate rejects a stored Instance without one too: the
+// runtime still applies a generation it synced before, reporting the error as
+// a SpecOutdated notice (openeverest/openeverest#4099), and admission ignores
+// an error the stored Instance already had.
+func TestValidateStorageSizeRequired(t *testing.T) {
 	t.Parallel()
 	p := NewPXCProviderInterface()
 	sizePath := "spec.components[engine].storage.size"
@@ -498,27 +500,24 @@ func TestValidateLegacyInstanceWithoutSize(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "create without a size", in: load(false, ""), wantErr: true},
-		{name: "reconcile a stored Instance without a size", in: load(false, "42")},
-		{name: "update an Instance that already lacked a size", in: load(false, "42"), old: load(false, "42")},
+		{name: "reconcile a stored Instance without a size", in: load(false, "42"), wantErr: true},
+		{name: "update an Instance that already lacked a size", in: load(false, "42"), old: load(false, "42"), wantErr: true},
 		{name: "update that removes the size", in: load(false, "42"), old: load(true, "42"), wantErr: true},
 		{name: "update that adds the size", in: load(true, "42"), old: load(false, "42")},
+		{name: "create with a size", in: load(true, "")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			res := p.Validate(controller.ValidationInput{Instance: tt.in, Old: tt.old})
+			assert.Empty(t, res.Warnings)
 			if !tt.wantErr {
 				assert.Empty(t, res.Errors)
-				if tt.in.Spec.Components[common.ComponentEngine].Storage == nil {
-					require.Len(t, res.Warnings, 1)
-					assert.Contains(t, res.Warnings[0], reasonStorageSizeRequired)
-				} else {
-					assert.Empty(t, res.Warnings)
-				}
 				return
 			}
 			require.Len(t, res.Errors, 1)
 			assert.Equal(t, sizePath, res.Errors[0].Field)
+			assert.Equal(t, field.ErrorTypeRequired, res.Errors[0].Type)
 		})
 	}
 }
