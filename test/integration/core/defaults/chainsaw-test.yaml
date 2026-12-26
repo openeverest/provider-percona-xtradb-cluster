@@ -1,0 +1,101 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: core-defaults
+spec:
+  description: |
+    What Sync does with unset fields (spec 015): a minimal Instance gets the
+    shape defaults (3 nodes, 3 HAProxy pods, the provider's placement) and no
+    requests or limits; resources: {} is the same as unset, and
+    schedulingPolicy: {} means no affinity. An Instance without an engine
+    storage size is rejected, as is a ProxySQL proxy with HAProxy's memory;
+    one without resources is accepted.
+    The Percona operator is scaled to 0, so only the PerconaXtraDBCluster the
+    provider renders is checked, matching other integration suites.
+  catch:
+    - script:
+        content: kubectl -n $NAMESPACE get instance,pxc.pxc.percona.com -o yaml
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-xtradb-cluster
+        tail: 100
+  steps:
+    - name: scale-down-pxc-operator
+      try:
+        - script:
+            content: |
+              kubectl -n provider-system scale deployment/provider-percona-xtradb-cluster-operator --replicas=0
+              kubectl -n provider-system wait --for=jsonpath='{.spec.replicas}'=0 deployment/provider-percona-xtradb-cluster-operator --timeout=60s
+              # Operator-created webhook has no endpoints once scaled to 0.
+              kubectl delete validatingwebhookconfiguration percona-xtradbcluster-webhook --ignore-not-found
+        - assert:
+            file: 00-assert.yaml
+
+    - name: minimal-instance-gets-shape-defaults
+      try:
+        - apply:
+            file: 10-create-minimal.yaml
+        - assert:
+            file: 10-assert.yaml
+
+    - name: empty-groups
+      try:
+        - apply:
+            file: 20-create-empty-groups.yaml
+        - assert:
+            file: 20-assert.yaml
+
+    - name: admission-rejections
+      try:
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 30-no-storage-size.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[engine].storage.size')): true
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 31-proxysql-haproxy-sized.yaml
+            check:
+              ($error != null): true
+              (contains($stderr, 'spec.components[proxy].resources.limits[memory]')): true
+              (contains($stderr, 'ProxySQL needs at least 1G')): true
+        - script:
+            content: kubectl apply --dry-run=server -n $NAMESPACE -f 32-proxysql-unbounded.yaml
+            check:
+              ($error == null): true
+
+    - name: delete-instances
+      try:
+        - script:
+            content: |
+              for name in test-pxc-defaults test-pxc-empty-groups; do
+                kubectl -n $NAMESPACE delete instance/$name pxc.pxc.percona.com/$name --wait=false --ignore-not-found
+              done
+              sleep 5
+              for name in test-pxc-defaults test-pxc-empty-groups; do
+                kubectl -n $NAMESPACE patch pxc.pxc.percona.com/$name -p '{"metadata":{"finalizers":null}}' --type merge || true
+              done
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-pxc-defaults
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: core.openeverest.io/v1alpha1
+            kind: Instance
+            name: test-pxc-empty-groups
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: pxc.percona.com/v1
+            kind: PerconaXtraDBCluster
+            name: test-pxc-defaults
+            for:
+              deletion: {}
+        - wait:
+            apiVersion: pxc.percona.com/v1
+            kind: PerconaXtraDBCluster
+            name: test-pxc-empty-groups
+            for:
+              deletion: {}

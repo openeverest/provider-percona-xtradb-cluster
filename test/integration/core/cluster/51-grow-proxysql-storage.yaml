@@ -17,6 +17,10 @@ spec:
     proxy:
       type: proxysql
       replicas: 1
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
       storage:
         size: 5Gi
 

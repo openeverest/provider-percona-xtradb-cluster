@@ -1,0 +1,24 @@
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: test-pxc-empty-groups
+spec:
+  pxc:
+    size: 3
+    (resources.limits == null): true
+    (resources.requests == null): true
+    volumeSpec:
+      persistentVolumeClaim:
+        resources:
+          requests:
+            storage: 10Gi
+    affinity:
+      antiAffinityTopologyKey: none
+    (topologySpreadConstraints == null): true
+  haproxy:
+    enabled: true
+    size: 3
+    (resources.limits == null): true
+    (resources.requests == null): true
+    affinity:
+      antiAffinityTopologyKey: none

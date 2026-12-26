@@ -20,7 +20,12 @@ spec:
     proxy:
       type: proxysql
       replicas: 1
-      # resources and storage are both unset, to cover the provider's
-      # defaults: fixed CPU/memory requests and limits, and a 2Gi
-      # PersistentVolumeClaim on the engine's storage class.
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
+      # ProxySQL must set CPU and memory limits of at least 600m and 1Gi:
+      # the provider's resources default is HAProxy's. storage is unset, to
+      # cover the provider's default: a 2Gi PersistentVolumeClaim on the
+      # engine's storage class.
 

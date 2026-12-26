@@ -1,0 +1,11 @@
+# The engine's storage size has no default: it depends on the user's data.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-no-size
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  components:
+    engine: {}
+    proxy: {}

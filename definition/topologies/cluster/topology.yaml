@@ -4,6 +4,22 @@
 config:
   parametersSchema: ClusterTopologyParameters
   components:
+    # The defaults: blocks carry shape only, the values Sync uses for an
+    # unset replicas or proxy type (internal/provider/defaults.go). The server
+    # never picks capacity: an Instance sets its own resources and storage
+    # size, which clients copy from the default preset (pxc-cluster, in the
+    # chart's values.yaml). The uiSchema capacity defaultValues below are
+    # pre-fills equal to that preset, and the form requires no resources
+    # field or storage class. TestDefaultSourcesAgree checks all of it.
+    #
+    # How each core-typed group reads when unset or {}, for both components:
+    #   - resources: no requests or limits; {} is the same. Set engine
+    #     resources must include a memory limit.
+    #   - schedulingPolicy: unset gets a preferred anti-affinity on
+    #     kubernetes.io/hostname (v1's default policy, which still schedules
+    #     on a single node); {} means no affinity and no spread constraints.
+    #   - storage: the engine requires storage.size. The proxy's is
+    #     ProxySQL's volume, 2Gi unless set; HAProxy ignores it.
     engine:
       defaults:
         replicas: 3
@@ -20,12 +36,16 @@ config:
               affinity: {}
               topologySpreadConstraints: {}
     proxy:
+      # ProxySQL needs more memory than HAProxy: Validate rejects a
+      # proxysql proxy whose memory limit (else request) is below 1G.
+      # Without either it may use what it needs.
       defaults:
         type: haproxy
-        replicas: 2
+        replicas: 3
       # resources applies to HAProxy or ProxySQL pods. storage gives
-      # ProxySQL a PersistentVolumeClaim; Validate rejects it for HAProxy,
-      # which holds no data.
+      # ProxySQL a PersistentVolumeClaim. Validate accepts storage for
+      # HAProxy too, since the UI always sends it, but Sync ignores it:
+      # HAProxy holds no data.
       supportedFields:
         properties:
           type: {enum: [haproxy, proxysql]}
@@ -76,7 +96,7 @@ ui:
             min: 1
             int: true
             celExpressions:
-              - celExpr: "spec.components.engine.replicas % 2 == 1"
+              - celExpr: "!has(spec.components.engine.replicas) || spec.components.engine.replicas % 2 == 1"
                 message: "The number of nodes must be odd"
         nodesResources:
           uiType: group
@@ -87,28 +107,31 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "CPU"
-                defaultValue: 4
+                helperText: "Leave empty for no limits."
+                defaultValue: 1
                 step: 1
               validation:
                 min: 0.6
-                required: true
             memory:
               path: spec.components.engine.resources.limits.memory
               uiType: quantity
               fieldParams:
                 label: "Memory"
-                defaultValue: 8
+                helperText: "Leave empty for no limits."
+                defaultValue: 3
                 step: 0.1
                 unit: "Gi"
               validation:
                 min: 0.512
-                required: true
+                celExpressions:
+                  - celExpr: "!has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)"
+                    message: "Set a memory limit too: a CPU limit alone isn't accepted"
             disk:
               path: spec.components.engine.storage.size
               uiType: quantity
               fieldParams:
                 label: "Disk"
-                defaultValue: 100
+                defaultValue: 25
                 unit: "Gi"
               validation:
                 min: 1
@@ -117,7 +140,7 @@ ui:
                 modes:
                   edit:
                     celExpressions:
-                      - celExpr: "spec.components.engine.storage.size >= original.spec.components.engine.storage.size"
+                      - celExpr: "!has(original.spec.components.engine.storage.size) || !has(spec.components.engine.storage.size) || spec.components.engine.storage.size >= original.spec.components.engine.storage.size"
                         message: "Disk size cannot be decreased"
       componentsOrder:
         - nodes
@@ -144,7 +167,7 @@ ui:
           path: spec.components.proxy.replicas
           fieldParams:
             label: "Number of proxy nodes"
-            defaultValue: 2
+            defaultValue: 3
           validation:
             min: 1
             int: true
@@ -158,6 +181,7 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "CPU"
+                helperText: "Leave empty for no limits."
                 defaultValue: 0.2
                 step: 0.1
               validation:
@@ -167,11 +191,17 @@ ui:
               uiType: quantity
               fieldParams:
                 label: "Memory"
-                defaultValue: 0.25
-                step: 0.05
-                unit: "Gi"
+                helperText: "Leave empty for no limits."
+                # In Mi, so the default is exactly HAProxy's 200Mi.
+                defaultValue: 200
+                step: 50
+                unit: "Mi"
               validation:
-                min: 0.1
+                min: 100
+                celExpressions:
+                  # 1G (decimal), ProxySQL's minimum, is 953.67431640625Mi.
+                  - celExpr: "!has(spec.components.proxy.type) || spec.components.proxy.type != 'proxysql' || !has(spec.components.proxy.resources.limits.memory) || spec.components.proxy.resources.limits.memory >= 953.67431640625"
+                    message: "ProxySQL needs at least 1G (954Mi) of memory: the pre-filled size is HAProxy's"
         proxyStorage:
           uiType: group
           groupType: line
@@ -190,13 +220,14 @@ ui:
                 modes:
                   edit:
                     celExpressions:
-                      - celExpr: "!has(spec.components.proxy.storage) || !has(original.spec.components.proxy.storage) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size"
+                      - celExpr: "!has(spec.components.proxy.storage.size) || !has(original.spec.components.proxy.storage.size) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size"
                         message: "Disk size cannot be decreased"
             storageClass:
               path: spec.components.proxy.storage.storageClass
               uiType: select
               fieldParams:
                 label: "ProxySQL storage class"
+                helperText: "Leave empty for the cluster's default storage class."
                 modes:
                   edit:
                     disabled: true
@@ -375,13 +406,12 @@ ui:
           path: spec.components.engine.storage.storageClass
           fieldParams:
             label: "Storage class"
+            helperText: "Leave empty for the cluster's default storage class."
             modes:
               edit:
                 disabled: true
               restore:
                 disabled: true
-          validation:
-            required: true
           dataSource:
             provider: storageClasses
         storageReclaimPolicy:

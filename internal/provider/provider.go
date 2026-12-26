@@ -33,17 +33,11 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
-)
-
-const (
-	defaultEngineReplicas int32 = 3
-	defaultProxyReplicas  int32 = 2
 )
 
 // defaultPXCLivenessProbe and the other defaultXxxProbe functions return the
@@ -111,13 +105,11 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 				VolumeSpec: &pxcv1.VolumeSpec{
 					PersistentVolumeClaim: &corev1.PersistentVolumeClaimSpec{
 						Resources: corev1.VolumeResourceRequirements{
-							Requests: corev1.ResourceList{
-								corev1.ResourceStorage: resource.MustParse("6Gi"),
-							},
+							Requests: corev1.ResourceList{},
 						},
 					},
 				},
-				Size:            3,
+				Size:            defaultEngineReplicas,
 				LivenessProbes:  defaultPXCLivenessProbe(),
 				ReadinessProbes: defaultPXCReadinessProbe(),
 			},
@@ -125,11 +117,39 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 		HAProxy: &pxcv1.HAProxySpec{
 			PodSpec: pxcv1.PodSpec{
 				Enabled:         true,
-				Size:            2,
+				Size:            defaultProxyReplicas,
 				LivenessProbes:  defaultHAProxyLivenessProbe(),
 				ReadinessProbes: defaultHAProxyReadinessProbe(),
 			},
 		},
+	}
+}
+
+// applyEngineSizing sets the resources and storage of the PXC nodes from the
+// engine component, on top of what defaultSpec put in pod. Unset resources
+// mean no requests or limits. The size is left unset when the engine sets
+// none, which Validate allows only for a legacy Instance; see
+// legacyEngineStorage.
+func applyEngineSizing(pod *pxcv1.PodSpec, engine corev1alpha1.ComponentSpec) {
+	pod.Resources = engineResources(engine)
+	if engine.Storage == nil {
+		return
+	}
+	if pod.VolumeSpec == nil {
+		pod.VolumeSpec = &pxcv1.VolumeSpec{}
+	}
+	if pod.VolumeSpec.PersistentVolumeClaim == nil {
+		pod.VolumeSpec.PersistentVolumeClaim = &corev1.PersistentVolumeClaimSpec{}
+	}
+	pvc := pod.VolumeSpec.PersistentVolumeClaim
+	if pvc.Resources.Requests == nil {
+		pvc.Resources.Requests = corev1.ResourceList{}
+	}
+	if !engine.Storage.Size.IsZero() {
+		pvc.Resources.Requests[corev1.ResourceStorage] = engine.Storage.Size
+	}
+	if engine.Storage.StorageClass != nil && *engine.Storage.StorageClass != "" {
+		pvc.StorageClassName = engine.Storage.StorageClass
 	}
 }
 
@@ -267,38 +287,16 @@ func SyncPXC(c *controller.Context) error {
 	}
 	nodes := engineReplicas(c)
 	pxc.Spec.PXC.Size = nodes
-	if engine.Resources != nil {
-		pxc.Spec.PXC.Resources = *engine.Resources
-	}
-	if engine.Storage != nil {
-		if pxc.Spec.PXC.VolumeSpec == nil {
-			pxc.Spec.PXC.VolumeSpec = &pxcv1.VolumeSpec{}
-		}
-		if pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim == nil {
-			pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim = &corev1.PersistentVolumeClaimSpec{}
-		}
-		pvc := pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim
-		if pvc.Resources.Requests == nil {
-			pvc.Resources.Requests = corev1.ResourceList{}
-		}
-		if !engine.Storage.Size.IsZero() {
-			pvc.Resources.Requests[corev1.ResourceStorage] = engine.Storage.Size
-		}
-		if engine.Storage.StorageClass != nil && *engine.Storage.StorageClass != "" {
-			pvc.StorageClassName = engine.Storage.StorageClass
-		}
-	}
-	applyScheduling(pxc.Spec.PXC.PodSpec, engine.SchedulingPolicy, naming.LabelsPXC(pxc), corev1.LabelHostname)
+	applyEngineSizing(pxc.Spec.PXC.PodSpec, engine)
+	applyScheduling(pxc.Spec.PXC.PodSpec, engine.SchedulingPolicy, naming.LabelsPXC(pxc))
 
 	proxy, ok := c.Instance().Spec.Components[common.ComponentProxy]
-	if !ok || proxy.Type == "" {
+	if !ok {
 		return fmt.Errorf("instance spec has invalid %q component; this should be caught by Validate", common.ComponentProxy)
 	}
 
-	proxyType := proxy.Type
+	proxyType := proxyTypeOf(proxy)
 	proxies := proxyReplicas(c)
-	// Proxies hold no data, so their replicas may share a node.
-	proxyAntiAffinityKey := pxcv1.AffinityTopologyKeyOff
 	resources := proxyResources(proxy)
 
 	if proxyType == common.ProxyTypeProxySQL {
@@ -315,7 +313,7 @@ func SyncPXC(c *controller.Context) error {
 				VolumeSpec: volumeSpec,
 			},
 		}
-		applyScheduling(&pxc.Spec.ProxySQL.PodSpec, proxy.SchedulingPolicy, naming.LabelsProxySQL(pxc), proxyAntiAffinityKey)
+		applyScheduling(&pxc.Spec.ProxySQL.PodSpec, proxy.SchedulingPolicy, naming.LabelsProxySQL(pxc))
 	} else {
 		if pxc.Spec.HAProxy == nil {
 			pxc.Spec.HAProxy = &pxcv1.HAProxySpec{}
@@ -324,7 +322,7 @@ func SyncPXC(c *controller.Context) error {
 		pxc.Spec.HAProxy.Size = proxies
 		pxc.Spec.HAProxy.Resources = resources
 		pxc.Spec.ProxySQL = nil
-		applyScheduling(&pxc.Spec.HAProxy.PodSpec, proxy.SchedulingPolicy, naming.LabelsHAProxy(pxc), proxyAntiAffinityKey)
+		applyScheduling(&pxc.Spec.HAProxy.PodSpec, proxy.SchedulingPolicy, naming.LabelsHAProxy(pxc))
 	}
 	labelPods(c, pxc)
 
@@ -351,7 +349,7 @@ func SyncPXC(c *controller.Context) error {
 	if engineConfig != "" {
 		pxc.Spec.PXC.Configuration = engineConfig
 	} else {
-		pxc.Spec.PXC.Configuration = defaultConfigurationForEngine(nodes, engine.Resources)
+		pxc.Spec.PXC.Configuration = defaultConfigurationForEngine(nodes, &pxc.Spec.PXC.Resources)
 	}
 	// A single-node cluster's backup Job runs garbd to join the cluster and
 	// take the SST, and if garbd crashes on exit instead of leaving cleanly
@@ -403,27 +401,23 @@ func SyncPXC(c *controller.Context) error {
 	}
 	pxc.Spec.PXC.ImagePullPolicy = corev1.PullIfNotPresent
 
-	proxyImage := ""
-	if proxyType != "" {
-		if proxy.Image != "" {
-			proxyImage = proxy.Image
-		} else if proxy.Version != "" {
-			proxyImage = imageForComponentTypeVersion(spec, proxyType, proxy.Version)
+	proxyImage := proxy.Image
+	if proxyImage == "" && proxy.Version != "" {
+		proxyImage = imageForComponentTypeVersion(spec, proxyType, proxy.Version)
+	}
+	if proxyImage == "" {
+		proxyImage, err = imageForBundledProxy(c, spec, proxyType)
+		if err != nil {
+			return err
 		}
-		if proxyImage == "" {
-			proxyImage, err = imageForBundledProxy(c, spec, proxyType)
-			if err != nil {
-				return err
-			}
-		}
-		switch proxyType {
-		case common.ProxyTypeHAProxy:
-			pxc.Spec.HAProxy.Image = proxyImage
-		case common.ProxyTypeProxySQL:
-			pxc.Spec.ProxySQL.Image = proxyImage
-		default:
-			return fmt.Errorf("unsupported proxy type %q", proxyType)
-		}
+	}
+	switch proxyType {
+	case common.ProxyTypeHAProxy:
+		pxc.Spec.HAProxy.Image = proxyImage
+	case common.ProxyTypeProxySQL:
+		pxc.Spec.ProxySQL.Image = proxyImage
+	default:
+		return fmt.Errorf("unsupported proxy type %q", proxyType)
 	}
 
 	proxyConfig, cfgErr := proxyConfigurationFromComponent(proxy)
@@ -467,6 +461,26 @@ func SyncPXC(c *controller.Context) error {
 			return err
 		}
 	}
+
+	live := &pxcv1.PerconaXtraDBCluster{}
+	switch err := c.Get(live, c.Name()); {
+	case apierrors.IsNotFound(err):
+		live = nil
+	case err != nil:
+		return fmt.Errorf("get current PerconaXtraDBCluster: %w", err)
+	}
+	if !hasEngineStorageSize(engine) {
+		size, err := legacyEngineStorage(c, live)
+		if err != nil {
+			return err
+		}
+		pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage] = size
+		// The runtime's Context offers no event recorder, so this is logged;
+		// Validate's StorageSizeRequired warning becomes the Event.
+		log.FromContext(c.Context()).Info(storageSizeRequiredMessage(size.String()),
+			"reason", reasonStorageSizeRequired, "size", size.String())
+	}
+	backOffRejectedResize(live, pxc)
 
 	if err := c.Apply(pxc); err != nil {
 		return err

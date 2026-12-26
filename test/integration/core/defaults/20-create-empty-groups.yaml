@@ -1,0 +1,19 @@
+# resources: {} is the same as unset, no requests or limits; and
+# schedulingPolicy: {} means no affinity and no spread constraints, where
+# unset gets the provider's placement.
+apiVersion: core.openeverest.io/v1alpha1
+kind: Instance
+metadata:
+  name: test-pxc-empty-groups
+spec:
+  providerRef:
+    name: percona-xtradb-cluster
+  components:
+    engine:
+      resources: {}
+      storage:
+        size: 10Gi
+      schedulingPolicy: {}
+    proxy:
+      resources: {}
+      schedulingPolicy: {}
