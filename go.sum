@@ -501,8 +501,8 @@ github.com/opencontainers/image-spec v1.1.1 h1:y0fUlFfIZhPF1W537XOLg0/fcx6zcHCJw
 github.com/opencontainers/image-spec v1.1.1/go.mod h1:qpqAh3Dmcf36wStyyWU+kCeDgrGnAve2nCC8+7h8Q0M=
 github.com/openeverest/monitoring-pmm/api v0.0.0-20261110082751-22ff528eb0dc h1:Ek7aIT5oK2omf4dZ4e7QT9XF/rilfEK+iPwKpysF5Zk=
 github.com/openeverest/monitoring-pmm/api v0.0.0-20261110082751-22ff528eb0dc/go.mod h1:LU0WsxUAvP6+39FZDCCXYW4lOrTuDb67/U7ZSJXz1LQ=
-github.com/openeverest/openeverest/v2 v2.0.0-alpha.2 h1:hCZFdW3qk6wAiWMHyssdKBLXUdATV28tJXGxQFl2jzI=
-github.com/openeverest/openeverest/v2 v2.0.0-alpha.2/go.mod h1:U/5i3miTVvrnwv/YgE4ysb4EXdVDiUwl1dk1YzW6QOQ=
+github.com/openeverest/openeverest/v2 v2.0.0-dev.2.0.20261225001650-c02a8195d2e4 h1:E8XidcUKEquxj6+lcMxCqsDlnMwo3tbn0duWNDGTOgw=
+github.com/openeverest/openeverest/v2 v2.0.0-dev.2.0.20261225001650-c02a8195d2e4/go.mod h1:ACiJWMLHHgkS0BflhdEVXTbNDJjiYhTBN+Bi8LpBkIk=
 github.com/openeverest/provider-sdk v0.5.0 h1:8BLIXNyhF8GXtsT2nMNO2LBuctErETdNNzLEHqIW9tU=
 github.com/openeverest/provider-sdk v0.5.0/go.mod h1:MBCmf73gJvhi/LcMaZGJUsbL1vDJa+GbwuakKgk82Nk=
 github.com/otiai10/copy v1.2.0/go.mod h1:rrF5dJ5F0t/EWSYODDu4j9/vEeYHMkc8jt0zJChqQWw=
