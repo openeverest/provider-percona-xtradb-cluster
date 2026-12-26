@@ -1,11 +1,12 @@
 # Provider development with Tilt
 
 This directory contains a [Tilt](https://tilt.dev/) setup for developing
-`provider-percona-xtradb-cluster`. It installs the latest released OpenEverest
-v2 core and then builds and deploys this provider, with live-reload on every
-code change.
+`provider-percona-xtradb-cluster`. It installs the OpenEverest v2 core that
+`go.mod` requires and then builds and deploys this provider, with live-reload on
+every code change.
 
-You do **not** need a local checkout of the OpenEverest core.
+You do **not** need a local checkout of the OpenEverest core; see
+[Which core is installed](#which-core-is-installed).
 
 ## Prerequisites
 
@@ -65,17 +66,31 @@ All settings live in `dev/.env` (see `dev/.env.example`). Common options:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `INSTALL_OPENEVEREST` | `true` | Install the released OpenEverest core. |
-| `OPENEVEREST_VERSION` | _(latest)_ | Pin a specific core chart version. |
+| `INSTALL_OPENEVEREST` | `true` | Install the OpenEverest core that `go.mod` requires. |
+| `OPENEVEREST_VERSION` | _(unset)_ | Install this released core chart version instead. |
+| `OPENEVEREST_BUILD_UI` | `false` | Build the Everest UI too when the core is built from source (needs [pnpm](https://pnpm.io/installation)). |
 | `PROVIDER_NAMESPACE` | `default` | Namespace for the provider + DB operator. |
 | `ENABLE_SEAWEEDFS` | `false` | Deploy SeaweedFS + a `BackupStorage` CR for backups. |
 | `K8S_CONTEXT` | _(unset)_ | Restrict Tilt to a specific Kubernetes context. |
 | `DOCKER_REGISTRY_URL` | _(unset)_ | Push images here instead of the cluster's local registry. |
 
-> **Note:** While OpenEverest v2 is in pre-release, the Helm repository only
-> publishes pre-release tags (e.g. `2.0.0-dev.1`). Helm's "latest" resolution
-> skips pre-releases, so you must set `OPENEVEREST_VERSION` explicitly until
-> v2.0.0 is generally available.
+## Which core is installed
+
+Tilt installs the core this provider builds against, which CI tests against
+too: the one `go.mod` requires (`github.com/openeverest/openeverest/v2`).
+
+- **A release**, such as `v2.0.0-rc.1`: the core chart of that version, from
+  the OpenEverest Helm repository.
+- **A commit of core `main`** (a pseudo-version, as in the days before a core
+  release): no release serves this provider, so Tilt builds that commit.
+  `make openeverest-checkout` checks it out into `_openeverest`; Tilt builds
+  its API server and controller into one image, applies its CRDs, and installs
+  the core chart that commit pins in its own `go.mod`. This needs Go, and the
+  first build takes a few minutes. The Everest UI is served empty unless
+  `OPENEVEREST_BUILD_UI=true`.
+
+Moving `go.mod` to another core moves Tilt with it. `OPENEVEREST_VERSION`
+installs a released core chart instead, whatever `go.mod` requires.
 
 ## Developing the core and the provider together
 
