@@ -62,8 +62,8 @@ type chartPreset struct {
 	Spec    corev1alpha1.ClusterInstancePresetSpec `json:"spec"`
 }
 
-// defaultPreset returns the preset the chart labels as the default for the
-// cluster topology, checking that there is exactly one.
+// defaultPreset returns the enabled preset the chart's values mark default
+// for the cluster topology, checking that there is exactly one.
 func defaultPreset(t *testing.T) corev1alpha1.ClusterInstancePresetSpec {
 	t.Helper()
 	raw, err := os.ReadFile(chartValues)
