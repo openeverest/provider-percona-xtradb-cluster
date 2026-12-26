@@ -150,12 +150,18 @@ func provisionedEngineStorage(c *controller.Context, pxc *pxcv1.PerconaXtraDBClu
 	if err != nil {
 		return resource.Quantity{}, false, err
 	}
+	size, ok := engineVolumeSize(pxc, sets)
+	return size, ok, nil
+}
+
+// engineVolumeSize returns the size in the volume claim template of the PXC
+// StatefulSet among sets, the cluster's StatefulSets.
+func engineVolumeSize(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet) (resource.Quantity, bool) {
 	set := statefulSet(sets, pxc.Name+"-pxc")
 	if set == nil {
-		return resource.Quantity{}, false, nil
+		return resource.Quantity{}, false
 	}
-	size, ok := datadirSize(set)
-	return size, ok, nil
+	return datadirSize(set)
 }
 
 // datadirSize returns the size in a StatefulSet's datadir volume claim
