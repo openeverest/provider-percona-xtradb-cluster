@@ -128,7 +128,7 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 // applyEngineSizing sets the resources and storage of the PXC nodes from the
 // engine component, on top of what defaultSpec put in pod. Unset resources
 // mean no requests or limits. The size is left unset when the engine sets
-// none, which Validate allows only for a legacy Instance; see
+// none, which only a legacy Instance does; see
 // legacyEngineStorage.
 func applyEngineSizing(pod *pxcv1.PodSpec, engine corev1alpha1.ComponentSpec) {
 	pod.Resources = engineResources(engine)
@@ -475,9 +475,9 @@ func SyncPXC(c *controller.Context) error {
 			return err
 		}
 		pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage] = size
-		// The runtime's Context offers no event recorder, so this is logged;
-		// Validate's StorageSizeRequired warning becomes the Event.
-		log.FromContext(c.Context()).Info(storageSizeRequiredMessage(size.String()),
+		// The runtime reports Validate's error as the SpecOutdated notice;
+		// the log names the size to write.
+		log.FromContext(c.Context()).Info(legacyStorageSizeMessage(size.String()),
 			"reason", reasonStorageSizeRequired, "size", size.String())
 	}
 	backOffRejectedResize(live, pxc)
