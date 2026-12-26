@@ -93,6 +93,7 @@ func TestBuildProxySQLPVC(t *testing.T) {
 
 	gp2 := "gp2"
 	engineClass := "engine-class"
+	noClass := ""
 
 	tests := []struct {
 		name               string
@@ -146,6 +147,19 @@ func TestBuildProxySQLPVC(t *testing.T) {
 				},
 			},
 			wantSize: "10Gi",
+		},
+		{
+			name:     "an existing claim with no class set ignores a new proxy class",
+			storage:  &corev1alpha1.Storage{StorageClass: &gp2},
+			existing: &corev1.PersistentVolumeClaimSpec{},
+			wantSize: "2Gi",
+		},
+		{
+			name:               "an existing claim with an explicitly empty class ignores the engine class",
+			existing:           &corev1.PersistentVolumeClaimSpec{StorageClassName: &noClass},
+			engineStorageClass: &engineClass,
+			wantSize:           "2Gi",
+			wantClass:          &noClass,
 		},
 		{
 			name: "an existing storage class is never replaced",

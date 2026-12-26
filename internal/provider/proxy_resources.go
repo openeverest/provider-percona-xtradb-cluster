@@ -118,7 +118,8 @@ func buildProxySQLPVC(storage *corev1alpha1.Storage, existing *corev1.Persistent
 	}
 	pvc.Resources.Requests[corev1.ResourceStorage] = size
 
-	if pvc.StorageClassName == nil || *pvc.StorageClassName == "" {
+	// An existing claim template must keep even a nil or explicitly empty class.
+	if existing == nil {
 		switch {
 		case storage != nil && storage.StorageClass != nil && *storage.StorageClass != "":
 			pvc.StorageClassName = storage.StorageClass
