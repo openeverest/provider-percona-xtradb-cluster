@@ -7,6 +7,11 @@
 
 name: percona-xtradb-cluster
 
+# The topology an Instance that names none gets, and the one Sync builds: PXC
+# has a single topology, but declaring it keeps such Instances well-defined if
+# a second one is added.
+defaultTopology: cluster
+
 # Instance-wide parameters (Instance.spec.parameters), a Go type in
 # definition/types.go.
 parametersSchema: Parameters
