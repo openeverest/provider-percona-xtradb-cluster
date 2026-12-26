@@ -1,16 +1,3 @@
-{{- $defaults := dict }}
-{{- range $preset := .Values.presets }}
-{{- if and $preset.enabled $preset.default }}
-{{- $topology := dig "topology" "type" "" ($preset.spec | default dict) }}
-{{- if not $topology }}
-{{- fail (printf "preset %s is a default preset but sets no spec.topology.type: clients pick the default by provider and topology, so a default preset must name its topology" $preset.name) }}
-{{- end }}
-{{- if hasKey $defaults $topology }}
-{{- fail (printf "presets %s and %s are both the default for topology %q: set default on at most one" (get $defaults $topology) $preset.name $topology) }}
-{{- end }}
-{{- $_ := set $defaults $topology $preset.name }}
-{{- end }}
-{{- end }}
 {{- range $preset := .Values.presets }}
 {{- if $preset.enabled }}
 ---

@@ -185,6 +185,7 @@ func StatusPXC(c *controller.Context) (controller.Status, error) {
 	status := observe(pxc, sets, restore, failedRestore)
 	status = storageResizeProblem(pxc, status)
 	status = withDesiredReplicas(c, status)
+	status = withStorageSize(c, pxc, sets, status)
 
 	// The connection details are reported as soon as clients can connect,
 	// not only once the cluster has converged: whoever is told the database
@@ -401,6 +402,23 @@ func withDesiredReplicas(c *controller.Context, status controller.Status) contro
 	}
 	if _, ok := components[common.ComponentProxy]; ok {
 		status = status.WithDesiredReplicas(common.ComponentProxy, proxyReplicas(c))
+	}
+	return status
+}
+
+// withStorageSize reports the size the volumes of the PXC nodes have: the
+// size in the volume claim template of the PXC StatefulSet, which the
+// operator updates only once every volume has grown, and which the shrink
+// check compares with (provisionedEngineStorage). Clients pre-fill a missing
+// engine storage size from it and check shrinks against it. Nothing is
+// reported before the StatefulSet exists. HAProxy has no volumes, and the
+// ProxySQL volume's size is not reported.
+func withStorageSize(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, status controller.Status) controller.Status {
+	if _, ok := c.Instance().Spec.Components[common.ComponentEngine]; !ok {
+		return status
+	}
+	if size, ok := engineVolumeSize(pxc, sets); ok {
+		status = status.WithStorageSize(common.ComponentEngine, size)
 	}
 	return status
 }
