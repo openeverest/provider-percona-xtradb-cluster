@@ -1,0 +1,21 @@
+# The webhook configuration the operator registered under an earlier release
+# of the chart, which let it: what an upgrade from that release finds.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: percona-xtradbcluster-webhook
+webhooks:
+  - name: validationwebhook.pxc.percona.com
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    clientConfig:
+      service:
+        namespace: provider-system
+        name: percona-xtradb-cluster-operator
+        path: /validate-percona-xtradbcluster
+    rules:
+      - apiGroups: ["pxc.percona.com"]
+        apiVersions: ["*"]
+        resources: ["perconaxtradbclusters/*"]
+        operations: ["CREATE", "UPDATE"]

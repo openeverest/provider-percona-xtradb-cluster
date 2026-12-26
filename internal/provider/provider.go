@@ -30,6 +30,7 @@ import (
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -787,6 +788,8 @@ func NewPXCProviderInterface() *PXCProvider {
 			backupv1alpha1.SchemeBuilder.AddToScheme,
 			// StatefulSets are read to tell whether the cluster has rolled out.
 			appsv1.AddToScheme,
+			// The operator's webhook configuration is removed at start-up.
+			admissionregistrationv1.AddToScheme,
 		},
 		WatchConfigs: []controller.WatchConfig{
 			// Watch owned PXC resources - only trigger on spec changes

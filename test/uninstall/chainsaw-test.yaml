@@ -1,0 +1,78 @@
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: uninstall
+spec:
+  description: |
+    Uninstalling the provider leaves no webhook behind that blocks
+    PerconaXtraDBCluster writes (#96). The provider removes the operator's
+    webhook configuration that an earlier release let the operator register,
+    the operator no longer registers it, and after `helm uninstall` no webhook
+    configuration refers to the release namespace and another operator can
+    still write PerconaXtraDBClusters.
+    Uninstalls the provider: run it after every other suite.
+  concurrent: false
+  catch:
+    - script:
+        content: |
+          kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o yaml
+          kubectl -n provider-system get deployment,service -o wide
+    - podLogs:
+        namespace: provider-system
+        selector: app.kubernetes.io/name=provider-percona-xtradb-cluster
+        tail: 100
+  steps:
+    - name: provider-removes-stale-operator-webhook
+      try:
+        - apply:
+            file: 00-stale-webhook.yaml
+        - script:
+            timeout: 2m
+            content: |
+              kubectl -n provider-system rollout restart deployment/provider-percona-xtradb-cluster
+              kubectl -n provider-system rollout status deployment/provider-percona-xtradb-cluster --timeout=110s
+        # The leader removes it, once elected.
+        - error:
+            timeout: 2m
+            file: 00-error.yaml
+
+    - name: operator-registers-no-webhook
+      try:
+        - script:
+            timeout: 3m
+            content: |
+              kubectl -n provider-system scale deployment/provider-percona-xtradb-cluster-operator --replicas=1
+              kubectl -n provider-system rollout status deployment/provider-percona-xtradb-cluster-operator --timeout=170s
+        - assert:
+            timeout: 2m
+            file: 10-assert.yaml
+        - sleep:
+            duration: 10s
+        - error:
+            file: 00-error.yaml
+
+    - name: uninstall-leaves-no-webhook
+      try:
+        - script:
+            timeout: 3m
+            content: helm uninstall provider-percona-xtradb-cluster -n provider-system --wait --timeout 170s
+        - script:
+            content: |
+              kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations \
+                -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}{range .webhooks[*]} {.clientConfig.service.namespace}{end}{"\n"}{end}' \
+                | grep -w provider-system || true
+            check:
+              ($error): ~
+              ($stdout): ""
+
+    - name: another-operator-writes-clusters
+      try:
+        - apply:
+            file: 20-cluster.yaml
+        - script:
+            content: |
+              kubectl -n "$NAMESPACE" patch pxc.pxc.percona.com/after-uninstall --subresource status --type=merge \
+                -p '{"status":{"state":"ready"}}'
+        - assert:
+            file: 20-assert.yaml
