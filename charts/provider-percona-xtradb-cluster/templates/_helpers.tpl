@@ -102,3 +102,29 @@ tls.key: {{ $cert.Key | b64enc }}
 ca.crt: {{ $ca.Cert | b64enc }}
 {{- end }}
 {{- end }}
+
+{{/*
+The default preset of each topology, as YAML (read it with fromYaml): a map
+from the topology to the name of the ClusterInstancePreset the chart renders
+for the enabled preset marked default: true. Fails the render when a default
+preset names no topology, or when two are the default for one topology:
+clients pick the default preset by provider and topology.
+*/}}
+{{- define "provider-percona-xtradb-cluster.defaultPresets" -}}
+{{- $defaults := dict }}
+{{- $names := dict }}
+{{- range $preset := .Values.presets }}
+{{- if and $preset.enabled $preset.default }}
+{{- $topology := dig "topology" "type" "" ($preset.spec | default dict) }}
+{{- if not $topology }}
+{{- fail (printf "preset %s is a default preset but sets no spec.topology.type: clients pick the default by provider and topology, so a default preset must name its topology" $preset.name) }}
+{{- end }}
+{{- if hasKey $names $topology }}
+{{- fail (printf "presets %s and %s are both the default for topology %q: set default on at most one" (get $names $topology) $preset.name $topology) }}
+{{- end }}
+{{- $_ := set $names $topology $preset.name }}
+{{- $_ := set $defaults $topology (printf "%s-%s" $.Values.provider.shortName $preset.name) }}
+{{- end }}
+{{- end }}
+{{- toYaml $defaults }}
+{{- end }}

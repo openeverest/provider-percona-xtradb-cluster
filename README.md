@@ -164,8 +164,9 @@ shape of the cluster:
 
 The chart ships a default `ClusterInstancePreset`, `pxc-cluster` (`default: true` in the chart
 values), with v1's "small" size: 3 nodes with limits of 1 CPU and 3Gi memory and 25Gi of
-storage, behind 3 HAProxy pods with limits of 200m CPU and 200Mi memory. The UI pre-fills the
-same values. Change or add presets under `presets` in the chart values.
+storage, behind 3 HAProxy pods with limits of 200m CPU and 200Mi memory. The chart names it in
+the Provider's `spec.topologies.cluster.defaultPreset`, and the UI pre-fills the same values.
+Change or add presets under `presets` in the chart values.
 
 Rules for setting them:
 
