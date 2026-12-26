@@ -1084,3 +1084,90 @@ func TestStatusLegacyWithoutSize(t *testing.T) {
 	assert.Empty(t, got.Problems)
 	assert.Equal(t, controller.Available, got.Available)
 }
+
+// withDatadir gives a StatefulSet a datadir volume claim template of size.
+func withDatadir(size string) func(*appsv1.StatefulSet) {
+	return func(set *appsv1.StatefulSet) {
+		set.Spec.VolumeClaimTemplates = []corev1.PersistentVolumeClaim{{
+			ObjectMeta: metav1.ObjectMeta{Name: "datadir"},
+			Spec: corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)},
+			}},
+		}}
+	}
+}
+
+// TestStatusStorageSize covers the size the provider reports the volumes of
+// the PXC nodes have: the size in the PXC StatefulSet's volume claim
+// template, whatever the Instance or the PerconaXtraDBCluster asks for.
+func TestStatusStorageSize(t *testing.T) {
+	t.Parallel()
+
+	engine := func(size string) corev1alpha1.ComponentSpec {
+		if size == "" {
+			return corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{}}
+		}
+		return corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{Size: resource.MustParse(size)}}
+	}
+	asking := func(size string) func(*pxcv1.PerconaXtraDBCluster) {
+		return func(pxc *pxcv1.PerconaXtraDBCluster) {
+			pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage] = resource.MustParse(size)
+		}
+	}
+
+	tests := []struct {
+		name   string
+		engine corev1alpha1.ComponentSpec
+		objs   []client.Object
+		want   string
+	}{
+		{
+			name:   "the provisioned size",
+			engine: engine("20Gi"),
+			objs:   []client.Object{readyCluster(), rolledOut("pxc", withDatadir("20Gi")), haproxySet()},
+			want:   "20Gi",
+		},
+		{
+			name:   "a resize that has not grown every volume yet",
+			engine: engine("30Gi"),
+			objs:   []client.Object{readyCluster(asking("30Gi")), rolledOut("pxc", withDatadir("20Gi")), haproxySet()},
+			want:   "20Gi",
+		},
+		{
+			name:   "a legacy Instance without a size",
+			engine: engine(""),
+			objs:   []client.Object{readyCluster(), rolledOut("pxc", withDatadir("8Gi")), haproxySet()},
+			want:   "8Gi",
+		},
+		{
+			name:   "no PXC StatefulSet yet",
+			engine: engine("20Gi"),
+			objs:   []client.Object{readyCluster()},
+		},
+		{
+			name:   "no PerconaXtraDBCluster object yet",
+			engine: engine("20Gi"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			spec := corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+				common.ComponentEngine: tt.engine,
+				common.ComponentProxy:  {Type: common.ProxyTypeHAProxy},
+			}}
+			got, err := StatusPXC(statusContext(t, spec, tt.objs...))
+			require.NoError(t, err)
+
+			if tt.want == "" {
+				assert.Empty(t, got.StorageSizes)
+				return
+			}
+			require.Len(t, got.StorageSizes, 1, "only the engine has volumes it reports")
+			assert.Equal(t, common.ComponentEngine, got.StorageSizes[0].Component)
+			assert.Equal(t, 0, got.StorageSizes[0].Size.Cmp(resource.MustParse(tt.want)),
+				"want %s, got %s", tt.want, got.StorageSizes[0].Size.String())
+		})
+	}
+}
