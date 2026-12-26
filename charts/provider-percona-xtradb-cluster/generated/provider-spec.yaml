@@ -74,6 +74,13 @@ spec:
                 `configuration` is the conventional property name for the engine
                 configuration file inside a component's parameters schema.
               type: string
+            storageReclaimPolicy:
+              description: |-
+                StorageReclaimPolicy controls what happens to the data volumes (PXC and
+                ProxySQL) when the Instance is deleted. One of "Delete" (default) or
+                "Retain". Retained volumes are reused by a new Instance with the same
+                name in the same namespace.
+              type: string
           type: object
       type: pxc
     proxy:
@@ -347,8 +354,21 @@ spec:
               uiType: select
               validation:
                 required: true
+            storageReclaimPolicy:
+              fieldParams:
+                defaultValue: Delete
+                helperText: Whether the data volumes are kept or deleted when the instance is deleted. Kept volumes are reused by a new instance with the same name and namespace.
+                label: Data on deletion
+                options:
+                  - label: Keep (Retain)
+                    value: Retain
+                  - label: Delete
+                    value: Delete
+              path: spec.components.engine.parameters.storageReclaimPolicy
+              uiType: select
           componentsOrder:
             - storageClass
+            - storageReclaimPolicy
             - configuration
             - podSchedulingPolicy
             - engineExposure

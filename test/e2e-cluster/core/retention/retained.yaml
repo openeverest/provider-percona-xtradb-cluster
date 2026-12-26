@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: datadir-pxc-ret-pxc-0
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: proxydata-pxc-ret-proxysql-0
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: everest-secrets-pxc-ret
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: internal-pxc-ret

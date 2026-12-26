@@ -1,0 +1,182 @@
+---
+# Data retention on a real cluster: with storageReclaimPolicy Retain, set on the
+# running Instance, deleting it keeps its volumes and passwords and a new
+# Instance of the same name starts on them; with the policy unset again they are
+# removed.
+# Requires a running PXC operator (`make deploy-provider-e2e`).
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: retention
+spec:
+  steps:
+    - name: operator-and-provider-available
+      try:
+        - assert:
+            file: ../tls/00-assert.yaml
+
+    - name: create-instance
+      try:
+        - apply:
+            file: instance.yaml
+        - assert:
+            timeout: 15m
+            file: ready.yaml
+        # The client outlives the Instance, so it serves every step.
+        - script:
+            timeout: 180s
+            content: |
+              IMAGE="$(kubectl get pxc.pxc.percona.com/pxc-ret -n "${NAMESPACE}" -o jsonpath='{.spec.pxc.image}')"
+              kubectl run -n "${NAMESPACE}" mysql-client --env="NO_COLOR=1" --image="${IMAGE}" --image-pull-policy=IfNotPresent --restart=Never --command -- sleep 3600
+              kubectl wait --for=condition=Ready pod/mysql-client --timeout=150s -n "${NAMESPACE}"
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,pxc.pxc.percona.com,instance -o wide
+              kubectl -n "${NAMESPACE}" get events --sort-by=.lastTimestamp | tail -50
+              kubectl -n "${NAMESPACE}" describe instance/pxc-ret || true
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-pxc-0 -c pxc --tail=100 || true
+
+    - name: opt-into-retain
+      try:
+        - assert:
+            resource:
+              apiVersion: pxc.percona.com/v1
+              kind: PerconaXtraDBCluster
+              metadata:
+                name: pxc-ret
+                (contains(finalizers, 'percona.com/delete-pxc-pvc')): true
+                (contains(finalizers, 'percona.com/delete-proxysql-pvc')): true
+        - script:
+            content: |
+              kubectl patch instance pxc-ret -n "${NAMESPACE}" --type=merge \
+                -p '{"spec":{"components":{"engine":{"parameters":{"storageReclaimPolicy":"Retain"}}}}}'
+        - assert:
+            resource:
+              apiVersion: pxc.percona.com/v1
+              kind: PerconaXtraDBCluster
+              metadata:
+                name: pxc-ret
+                (contains(finalizers, 'percona.com/delete-pxc-pvc')): false
+                (contains(finalizers, 'percona.com/delete-proxysql-pvc')): false
+
+    - name: write-data-through-proxysql
+      try:
+        - script:
+            timeout: 300s
+            content: |
+              get() { kubectl get -n "${NAMESPACE}" secret/pxc-ret-conn -o jsonpath="{.data.$1}" | base64 --decode; }
+              HOST="$(get host)"; USER="$(get username)"; PASS="$(get password)"
+              kubectl create configmap before -n "${NAMESPACE}" --from-literal=password-hash="$(printf %s "$PASS" | sha256sum | cut -d' ' -f1)"
+              sql() { kubectl exec mysql-client -n "${NAMESPACE}" -- mysql --get-server-public-key -h "$HOST" -P 3306 -u "$USER" -p"$PASS" -e "$1"; }
+              # ProxySQL learns the users a little after the cluster is ready.
+              for i in $(seq 1 48); do sql "SELECT 1" && break; sleep 5; done
+              sql "CREATE DATABASE e2e; CREATE TABLE e2e.test(id varchar(64) primary key); INSERT INTO e2e.test(id) VALUES ('openeverest');"
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-proxysql-0 -c proxysql --tail=40 || true
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-proxysql-0 -c proxysql-monit --tail=60 || true
+
+    - name: delete-keeps-volumes-and-secrets
+      try:
+        - delete:
+            ref:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              name: pxc-ret
+        - error:
+            timeout: 10m
+            file: gone.yaml
+        - assert:
+            file: retained.yaml
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,secret -o wide
+              kubectl -n "${NAMESPACE}" get pxc.pxc.percona.com/pxc-ret -o yaml || true
+
+    - name: recreate-on-retained-data
+      try:
+        - apply:
+            file: instance-retain.yaml
+        - assert:
+            timeout: 15m
+            file: ready.yaml
+        - script:
+            timeout: 300s
+            content: |
+              get() { kubectl get -n "${NAMESPACE}" secret/pxc-ret-conn -o jsonpath="{.data.$1}" | base64 --decode; }
+              HOST="$(get host)"; USER="$(get username)"; PASS="$(get password)"
+              HASH="$(printf %s "$PASS" | sha256sum | cut -d' ' -f1)"
+              test "$HASH" = "$(kubectl get configmap before -n "${NAMESPACE}" -o jsonpath='{.data.password-hash}')" || { echo "password changed"; exit 1; }
+              # ProxySQL may need a moment to see the node again.
+              for i in $(seq 1 48); do
+                kubectl exec mysql-client -n "${NAMESPACE}" -- mysql --get-server-public-key -h "$HOST" -P 3306 -u "$USER" -p"$PASS" -N -e "SELECT id FROM e2e.test" | grep -qx openeverest && exit 0
+                sleep 5
+              done
+              exit 1
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,pxc.pxc.percona.com,instance -o wide
+              kubectl -n "${NAMESPACE}" describe instance/pxc-ret || true
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-pxc-0 -c pxc --tail=80 || true
+              kubectl -n "${NAMESPACE}" logs pod/pxc-ret-proxysql-0 -c proxysql --tail=80 || true
+
+    - name: back-to-the-default
+      try:
+        - script:
+            content: |
+              kubectl patch instance pxc-ret -n "${NAMESPACE}" --type=merge \
+                -p '{"spec":{"components":{"engine":{"parameters":{"storageReclaimPolicy":null}}}}}'
+        - assert:
+            resource:
+              apiVersion: pxc.percona.com/v1
+              kind: PerconaXtraDBCluster
+              metadata:
+                name: pxc-ret
+                (contains(finalizers, 'percona.com/delete-pxc-pvc')): true
+                (contains(finalizers, 'percona.com/delete-proxysql-pvc')): true
+
+    - name: delete-removes-volumes-and-secrets
+      try:
+        - delete:
+            ref:
+              apiVersion: core.openeverest.io/v1alpha1
+              kind: Instance
+              name: pxc-ret
+        - error:
+            timeout: 10m
+            file: gone.yaml
+        - error:
+            timeout: 5m
+            resource:
+              apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: datadir-pxc-ret-pxc-0
+        - error:
+            timeout: 5m
+            resource:
+              apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: proxydata-pxc-ret-proxysql-0
+        - error:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: everest-secrets-pxc-ret
+        - error:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              metadata:
+                name: internal-pxc-ret
+      catch:
+        - script:
+            content: |
+              kubectl -n "${NAMESPACE}" get pods,pvc,secret -o wide
+              kubectl -n "${NAMESPACE}" get pxc.pxc.percona.com/pxc-ret -o yaml || true

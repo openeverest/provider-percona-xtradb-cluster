@@ -116,6 +116,7 @@ helm uninstall provider-percona-xtradb-cluster --namespace everest-system
 ```
 
 Uninstalling the chart does **not** delete running `Instance` resources or their data.
+Deleting an `Instance` does delete its data, unless it asks to keep it — see [Data retention](#data-retention).
 
 ## Usage
 
@@ -259,7 +260,34 @@ The technology-specific knobs worth knowing about:
 | Parameter | Applies to | Purpose |
 |---|---|---|
 | `configuration` | `engine` | Raw `my.cnf` configuration passed to the operator. Rejected if it sets `innodb_buffer_pool_size` bigger than the engine's own memory limit (or request, absent a limit): the cluster itself can run like that, since InnoDB only grows into the buffer pool lazily, but a restore's prepare job allocates it upfront and gets OOMKilled by it. |
+| `storageReclaimPolicy` | `engine` | `Delete` (default) or `Retain` — see [Data retention](#data-retention). |
 | `tls` | instance-wide (`spec.parameters.tls`) | TLS mode and certificate source — see [TLS](#tls) |
+
+### Data retention
+
+The engine component's `storageReclaimPolicy` parameter controls what happens to all of the
+Instance's volumes (PXC and ProxySQL) when the Instance is deleted. It can be changed at
+any time.
+
+| Value | Behaviour |
+|---|---|
+| `Delete` (default) | The PVCs are deleted with the Instance, along with the Secrets `everest-secrets-<name>` and `internal-<name>` that hold the database passwords. |
+| `Retain` | The PVCs and those Secrets are kept. |
+
+```yaml
+spec:
+  components:
+    engine:
+      type: pxc
+      parameters:
+        storageReclaimPolicy: Retain
+```
+
+With `Retain`, a new Instance with the same name in the same namespace starts on the retained volumes.
+Keep the two Secrets with them: without the passwords the data cannot be started. Give it
+at least the same storage size and a MySQL version that can open the data. Such an Instance
+cannot be seeded with `spec.dataSource` from data with other passwords. To start empty,
+delete the retained PVCs and both Secrets first. TLS Secrets are kept under either value.
 
 ### Monitoring
 
@@ -436,14 +464,15 @@ code generation, and the backup/restore interfaces are documented once for all p
   are also exposed as make targets (`make test-integration-core`,
   `make test-integration-core-tls`, `make test-integration-backup`, …). The operator is
   scaled to 0 and status is simulated.
-- **E2E cluster tests** — `test/e2e-cluster/` runs against a real PXC operator (`core/tls`,
-  `core/tls-issuer`, `datasource/backup`). Not executed on default CI runners; use
+- **E2E cluster tests** — `test/e2e-cluster/` runs against a real PXC operator (`core/retention`,
+  `core/tls`, `core/tls-issuer`, `datasource/backup`). Only `core/retention` runs in CI
+  (`make test-e2e-cluster-core-retention`); for the rest use
   `make deploy-provider-e2e` then `make test-e2e-cluster` (or `make test-e2e-cluster-core-tls`
   / `make test-e2e-cluster-core-tls-issuer` for just a TLS suite; the latter installs
   cert-manager when absent) locally.
 - **CI** — [.github/workflows/ci.yaml](.github/workflows/ci.yaml) runs lint, build, unit
-  tests, generated-file verification, Helm lint, and each integration suite on every pull
-  request.
+  tests, generated-file verification, Helm lint, each integration suite and the data
+  retention E2E test on every pull request.
 
 ### Releasing
 

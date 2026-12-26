@@ -200,6 +200,10 @@ test-e2e-cluster-core-tls-issuer: ## Run the bring-your-own-CA TLS e2e-cluster t
 test-e2e-cluster-core-crversion: ## Run the crVersion convergence e2e-cluster test (requires a running PXC operator).
 	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/core/crversion
 
+.PHONY: test-e2e-cluster-core-retention
+test-e2e-cluster-core-retention: ## Run the data retention e2e-cluster test (requires a running PXC operator).
+	. ./test/vars.sh && chainsaw test --config ./test/e2e-cluster/.chainsaw.yaml ./test/e2e-cluster/core/retention
+
 .PHONY: load-image
 load-image: ## Import the provider image (IMG) into the k3d cluster.
 	k3d image import ${IMG} -c ${K3D_CLUSTER_NAME}

@@ -24,6 +24,12 @@ const (
 	ComponentBackup = "backup"
 )
 
+// Values of the engine's storageReclaimPolicy parameter.
+const (
+	StorageReclaimPolicyRetain = "Retain"
+	StorageReclaimPolicyDelete = "Delete"
+)
+
 // Proxy type constants supported by the provider.
 const (
 	ProxyTypeHAProxy  = "haproxy"

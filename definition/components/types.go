@@ -30,6 +30,12 @@ type PXCParameters struct {
 	// `configuration` is the conventional property name for the engine
 	// configuration file inside a component's parameters schema.
 	Configuration string `json:"configuration,omitempty"`
+
+	// StorageReclaimPolicy controls what happens to the data volumes (PXC and
+	// ProxySQL) when the Instance is deleted. One of "Delete" (default) or
+	// "Retain". Retained volumes are reused by a new Instance with the same
+	// name in the same namespace.
+	StorageReclaimPolicy string `json:"storageReclaimPolicy,omitempty"`
 }
 
 // ProxyParameters defines custom parameters for proxy components.

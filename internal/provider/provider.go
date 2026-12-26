@@ -226,6 +226,16 @@ func SyncPXC(c *controller.Context) error {
 
 	defer l.Info("PXC cluster synced", "cluster", c.Name())
 
+	// Before the restore check: a policy change must not wait for a restore.
+	current, err := syncPVCFinalizers(c)
+	if err != nil {
+		return err
+	}
+	if current != nil && !current.DeletionTimestamp.IsZero() {
+		// An earlier Instance of this name is still being torn down.
+		return controller.WaitFor("previous PerconaXtraDBCluster is being deleted")
+	}
+
 	activeRestore, err := hasActiveRestoreForInstance(c, c.Namespace(), c.Name())
 	if err != nil {
 		return fmt.Errorf("check active restores for %q: %w", c.Name(), err)
@@ -236,10 +246,7 @@ func SyncPXC(c *controller.Context) error {
 	}
 
 	meta := c.ObjectMeta(c.Name())
-	meta.Finalizers = []string{
-		"percona.com/delete-pxc-pods-in-order",
-		"percona.com/delete-pxc-pvc",
-	}
+	meta.Finalizers = clusterFinalizers(deletesVolumes(c.Instance()))
 	pxc := &pxcv1.PerconaXtraDBCluster{
 		ObjectMeta: meta,
 		Spec:       defaultSpec(),
@@ -596,32 +603,19 @@ func engineRolledOut(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster) (bo
 // overwritten, ensuring reconcile loops don't corrupt credentials.
 func ensureDataSourceCredentials(c *controller.Context, targetSecretName string) error {
 	// If the target secret already exists, we're done. Either a previous
-	// reconcile created it or the user pre-provisioned it manually.
+	// reconcile created it, the user pre-provisioned it manually, or an
+	// earlier Instance of this name retained it.
 	targetSecret := &corev1.Secret{}
 	if err := c.Get(targetSecret, targetSecretName); err == nil {
-		return nil
+		return checkRetainedCredentials(c, targetSecret)
 	}
 
-	sourceInstanceName, err := dataSourceInstanceName(c)
-	if err != nil {
+	sourceSecretName, err := dataSourceSecretName(c)
+	if err != nil || sourceSecretName == "" {
+		// Without a source Secret, let Sync continue: ReconcileDataSource
+		// surfaces an unresolved source as a condition, and the gate on the
+		// cluster being Ready holds the restore.
 		return err
-	}
-
-	var sourceSecretName string
-	switch {
-	case sourceInstanceName != "":
-		// The source Instance's users secret follows the same naming convention.
-		sourceSecretName = "everest-secrets-" + sourceInstanceName
-	case c.Instance().Spec.UserSecretRef != nil:
-		// An External Backup (or any source with no live Instance) has no
-		// secret of its own to copy; the user names one directly instead.
-		sourceSecretName = c.Instance().Spec.UserSecretRef.Name
-	default:
-		// The source cannot be resolved yet (or at all), and no explicit
-		// credentials were supplied; ReconcileDataSource surfaces the former
-		// as a condition. Let Sync continue — the gate on the cluster being
-		// Ready holds the restore.
-		return nil
 	}
 
 	sourceSecret := &corev1.Secret{}
@@ -661,6 +655,29 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 		return fmt.Errorf("create target credentials secret %q: %w", targetSecretName, err)
 	}
 	return nil
+}
+
+// dataSourceSecretName names the Secret holding the data source's credentials,
+// "" when there is none or it cannot be resolved yet.
+func dataSourceSecretName(c *controller.Context) (string, error) {
+	if c.Instance().Spec.DataSource == nil {
+		return "", nil
+	}
+	sourceInstanceName, err := dataSourceInstanceName(c)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case sourceInstanceName != "":
+		// The source Instance's users secret follows the same naming convention.
+		return "everest-secrets-" + sourceInstanceName, nil
+	case c.Instance().Spec.UserSecretRef != nil:
+		// An External Backup (or any source with no live Instance) has no
+		// secret of its own to copy; the user names one directly instead.
+		return c.Instance().Spec.UserSecretRef.Name, nil
+	default:
+		return "", nil
+	}
 }
 
 // dataSourceInstanceName resolves the Instance whose data is being seeded from.
@@ -720,7 +737,11 @@ func CleanupPXC(c *controller.Context) error {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up PXC cluster", "cluster", c.Name())
 
-	// TODO: Implement handling of finalizers
+	// The operator decides the volumes' fate from the finalizers, and Sync
+	// no longer runs once deletion has started.
+	if _, err := syncPVCFinalizers(c); err != nil {
+		return err
+	}
 	pxc := &pxcv1.PerconaXtraDBCluster{
 		ObjectMeta: c.ObjectMeta(c.Name()),
 	}
