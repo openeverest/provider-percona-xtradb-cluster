@@ -229,6 +229,12 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 		}
 	}
 
+	if finished, err := finishedRestoreStatus(c, restore); err != nil {
+		return controller.RestoreExecutionStatus{}, err
+	} else if finished != nil {
+		return *finished, nil
+	}
+
 	opRef := &common.TypedObjectRef{
 		Group: pxcv1.SchemeGroupVersion.Group,
 		Kind:  "PerconaXtraDBClusterRestore",
@@ -333,6 +339,28 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 	}
 
 	return out, nil
+}
+
+// finishedRestoreStatus returns the recorded outcome of a finished Restore that
+// has no PerconaXtraDBClusterRestore, and nil for any other Restore.
+//
+// Every Restore is synced again when the provider restarts. One that was refused
+// before anything ran would otherwise run once its source becomes usable, and
+// roll back data written since.
+func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restore) (*controller.RestoreExecutionStatus, error) {
+	switch restore.Status.State {
+	case backupv1alpha1.RestoreStateSucceeded, backupv1alpha1.RestoreStateFailed:
+	default:
+		return nil, nil
+	}
+	err := c.Get(&pxcv1.PerconaXtraDBClusterRestore{}, restore.Name)
+	if err == nil {
+		return nil, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("get PerconaXtraDBClusterRestore %q: %w", restore.Name, err)
+	}
+	return &controller.RestoreExecutionStatus{State: restore.Status.State, Message: restore.Status.Message}, nil
 }
 
 // resolveRestoreSource translates the Restore's data source into the operator
