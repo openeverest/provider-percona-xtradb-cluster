@@ -19,15 +19,14 @@ spec:
       storage:
         size: 25Gi
       service:
-        serviceType: NodePort
+        type: NodePort
     proxy:
       type: haproxy
       replicas: 1
       service:
-        serviceType: LoadBalancer
+        type: LoadBalancer
         annotations:
           proxy-annotation: "proxy-value"
-        loadBalancerService:
-          sourceRanges:
-            - "172.16.0.0/12"
+        loadBalancerSourceRanges:
+          - "172.16.0.0/12"
 

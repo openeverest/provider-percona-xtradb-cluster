@@ -198,7 +198,7 @@ func TestBuildPXCRetention(t *testing.T) {
 				Type:     corev1alpha1.BackupScheduleRetentionTypeTime,
 				Duration: "30d",
 			},
-			wantErr: `schedule "daily": time retention is not supported by PXC`,
+			wantErr: `schedule "daily": Time retention is not supported by PXC, use Count`,
 		},
 	}
 

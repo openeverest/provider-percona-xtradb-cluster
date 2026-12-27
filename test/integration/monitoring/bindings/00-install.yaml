@@ -47,7 +47,7 @@ spec:
   controllerName: test.openeverest.io/provider-percona-xtradb-cluster-it
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: Anonymous
   destinationParametersSchema:

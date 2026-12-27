@@ -10,7 +10,7 @@ spec:
       type: pxc
       replicas: 5
       service:
-        serviceType: NodePort
+        type: NodePort
     proxy:
       type: haproxy
       replicas: 1

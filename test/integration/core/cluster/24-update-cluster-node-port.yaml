@@ -19,7 +19,7 @@ spec:
       storage:
         size: 25Gi
       service:
-        serviceType: NodePort
+        type: NodePort
     proxy:
       type: haproxy
       replicas: 1

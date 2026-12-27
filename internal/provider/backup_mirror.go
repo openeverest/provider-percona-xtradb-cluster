@@ -331,7 +331,7 @@ func buildPXCRetention(schedule corev1alpha1.InstanceBackupSchedule) (*pxcv1.PXC
 		return nil, nil
 	}
 	if schedule.Retention.Type != corev1alpha1.BackupScheduleRetentionTypeCount {
-		return nil, fmt.Errorf("schedule %q: %s retention is not supported by PXC, use count", schedule.Name, schedule.Retention.Type)
+		return nil, fmt.Errorf("schedule %q: %s retention is not supported by PXC, use %s", schedule.Name, schedule.Retention.Type, corev1alpha1.BackupScheduleRetentionTypeCount)
 	}
 	return &pxcv1.PXCScheduledBackupRetention{
 		Type:              "count",

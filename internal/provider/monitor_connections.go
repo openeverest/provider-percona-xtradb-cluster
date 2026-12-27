@@ -128,11 +128,13 @@ func monitorConnectionSources(c *controller.Context, pxc *pxcv1.PerconaXtraDBClu
 		// The server certificates name the Services, so agents verify the
 		// chain only.
 		endpoint.TLS = &corev1alpha1.ConnectionTLS{
-			Required: tls.Mode == definition.TLSModeRequire,
 			CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{
 				Name: clientCertificateSecretName(c, tls),
 				Key:  caKey,
 			}},
+		}
+		if tls.Mode == definition.TLSModeRequire {
+			endpoint.TLS.Mode = corev1alpha1.ConnectionTLSRequired
 		}
 	}
 	credentials := []corev1alpha1.MonitoringCredential{{

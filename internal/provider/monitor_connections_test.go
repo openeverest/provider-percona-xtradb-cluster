@@ -39,7 +39,7 @@ func monConnectionClass() *monitoringv1alpha1.MonitoringClass {
 		ObjectMeta: metav1.ObjectMeta{Name: "releem"},
 		Spec: monitoringv1alpha1.MonitoringClassSpec{
 			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Connection: true},
+				Requires: monitoringv1alpha1.SourceRequirements{Connection: &monitoringv1alpha1.ConnectionRequirement{}},
 			},
 			AuthModes: []commonv1alpha1.AuthMode{{Name: "APIKey"}},
 		},
@@ -147,7 +147,7 @@ func TestMonitorConnectionSources(t *testing.T) {
 		{
 			name: "TLS required", parameters: `{"tls":{"mode":"requireTLS"}}`,
 			pxc: monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, false), objs: []client.Object{mirror()},
-			wantTLS: &corev1alpha1.ConnectionTLS{Required: true, CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{Name: "db-ssl", Key: "ca.crt"}}},
+			wantTLS: &corev1alpha1.ConnectionTLS{Mode: corev1alpha1.ConnectionTLSRequired, CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{Name: "db-ssl", Key: "ca.crt"}}},
 		},
 		{name: "no mirror", pxc: monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, false), wantNone: true},
 		{name: "no ready node", pxc: monLivePXC(pxcv1.AppStateInit, common.ProxyTypeHAProxy, false, false), objs: []client.Object{mirror()}, wantNone: true},

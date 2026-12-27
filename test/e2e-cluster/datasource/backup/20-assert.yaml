@@ -22,7 +22,7 @@ spec:
   providerManaged:
     providerRef:
       name: percona-xtradb-cluster
-    supportsPITR: true
+    pitr: Supported
     limits:
       maxPITREnabledStorages: 1
 status:

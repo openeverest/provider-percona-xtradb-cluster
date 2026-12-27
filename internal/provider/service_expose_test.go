@@ -24,7 +24,7 @@ import (
 )
 
 func service(t corev1.ServiceType) *corev1alpha1.Service {
-	return &corev1alpha1.Service{ServiceType: t}
+	return &corev1alpha1.Service{Type: t}
 }
 
 // TestApplyServiceExpose verifies that engine.Service and proxy.Service are
@@ -81,11 +81,9 @@ func TestApplyServiceExpose(t *testing.T) {
 		{
 			name: "engine LoadBalancer with annotations and source ranges",
 			engine: &corev1alpha1.Service{
-				ServiceType: corev1.ServiceTypeLoadBalancer,
-				Annotations: map[string]string{"a": "b"},
-				LoadBalancerService: &corev1alpha1.LoadBalancerService{
-					SourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8"},
-				},
+				Type:                     corev1.ServiceTypeLoadBalancer,
+				Annotations:              map[string]string{"a": "b"},
+				LoadBalancerSourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8"},
 			},
 			wantEngine: pxcv1.ServiceExpose{
 				Type:                     corev1.ServiceTypeLoadBalancer,
@@ -127,11 +125,9 @@ func TestBuildServiceExposeSourceRanges(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			expose := buildServiceExpose(&corev1alpha1.Service{
-				ServiceType: tt.serviceType,
-				Annotations: map[string]string{"a": "b"},
-				LoadBalancerService: &corev1alpha1.LoadBalancerService{
-					SourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
-				},
+				Type:                     tt.serviceType,
+				Annotations:              map[string]string{"a": "b"},
+				LoadBalancerSourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
 			})
 			assert.Equal(t, tt.serviceType, expose.Type)
 			assert.Equal(t, map[string]string{"a": "b"}, expose.Annotations)
