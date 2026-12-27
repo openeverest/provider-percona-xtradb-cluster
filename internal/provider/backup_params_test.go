@@ -21,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -246,4 +247,62 @@ func TestSyncBackupRejectsInvalidParameters(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, backupv1alpha1.BackupStateFailed, status.State)
 	assert.Contains(t, status.Message, "spec.parameters: schema validation failed")
+}
+
+// A refused Restore is synced again when the provider restarts. By then its
+// source may be usable, and running it would roll back newer data.
+func TestSyncRestoreDoesNotRunFinishedRestore(t *testing.T) {
+	for _, tc := range []struct {
+		state   backupv1alpha1.RestoreState
+		created bool
+	}{
+		{state: "", created: true},
+		{state: backupv1alpha1.RestoreStatePending, created: true},
+		{state: backupv1alpha1.RestoreStateFailed},
+		{state: backupv1alpha1.RestoreStateSucceeded},
+	} {
+		t.Run("state "+string(tc.state), func(t *testing.T) {
+			instance := &corev1alpha1.Instance{
+				ObjectMeta: metav1.ObjectMeta{Name: "pxc-prod", Namespace: "everest"},
+				Spec:       corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pxc"}}},
+			}
+			opBackup := &pxcv1.PerconaXtraDBClusterBackup{
+				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
+				Status:     pxcv1.PXCBackupStatus{State: pxcv1.BackupSucceeded},
+			}
+			source := &backupv1alpha1.Backup{
+				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
+				Spec: backupv1alpha1.BackupSpec{
+					Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pxc-prod"}},
+					StorageRef: apicommon.ObjectRef{Name: "s3"},
+				},
+				Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+			}
+			restore := &backupv1alpha1.Restore{
+				ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
+				Spec: backupv1alpha1.RestoreSpec{
+					InstanceRef: apicommon.ObjectRef{Name: "pxc-prod"},
+					DataSource: backupv1alpha1.DataSource{
+						Type:   backupv1alpha1.DataSourceTypeBackup,
+						Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
+					},
+				},
+			}
+			restore.Status.State = tc.state
+			restore.Status.Message = "recorded"
+			c := testContextWithPXCBackupClass(t, instance, source, opBackup, restore)
+
+			status, err := (&PXCProvider{}).SyncRestore(c, restore)
+
+			require.NoError(t, err)
+			err = c.Get(&pxcv1.PerconaXtraDBClusterRestore{}, restore.Name)
+			if tc.created {
+				require.NoError(t, err)
+				return
+			}
+			require.True(t, apierrors.IsNotFound(err))
+			assert.Equal(t, tc.state, status.State)
+			assert.Equal(t, "recorded", status.Message)
+		})
+	}
 }
