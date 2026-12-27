@@ -23,6 +23,9 @@ const (
 	pitrReasonNoBackups             = "NoRestorableBackup"
 	pitrReasonBinlogGap             = "BinlogGapDetected"
 	pitrReasonCollectorCrashLooping = "CollectorCrashLooping"
+	// pitrReasonBackupRequired: no backup has completed since the last in-place
+	// restore.
+	pitrReasonBackupRequired = "BackupRequired"
 )
 
 // pitrCollectorContainerName is the container the operator's binlog-collector
@@ -55,6 +58,11 @@ func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]corev1alph
 		return nil, fmt.Errorf("list Backups for instance: %w", err)
 	}
 
+	restoreStarts, err := operatorRestoreStarts(c, in.Namespace, in.Name)
+	if err != nil {
+		return nil, err
+	}
+
 	var crashLoop *corev1alpha1.InstanceBackupStoragePITRStatus
 	if pitrEnabledOnAnyStorage(in.Spec.Backup.Storages) {
 		pods := &corev1.PodList{}
@@ -74,7 +82,7 @@ func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]corev1alph
 				entry.PITR = crashLoop
 			default:
 				earliestBase := earliestInstanceBackup(v2Backups, storage.StorageRef.Name)
-				entry.PITR = pitrWindow(collectStorageBackups(opBackups.Items, in.Name, storage.StorageRef.Name), earliestBase)
+				entry.PITR = pitrWindow(collectStorageBackups(opBackups.Items, in.Name, storage.StorageRef.Name), earliestBase, restoreStarts)
 			}
 		}
 		out = append(out, entry)
@@ -142,6 +150,41 @@ func earliestInstanceBackup(backups []backupv1alpha1.Backup, storage string) *me
 		}
 	}
 	return earliest
+}
+
+// operatorRestoreStarts returns when each in-place restore of the cluster began,
+// oldest first.
+//
+// A restored cluster writes under a new Galera UUID, while the operator's
+// recovery job replays only the binlogs that contain the UUID of the backup. It
+// skips the writes made after the restore, and can stop early at the first
+// binlog of the new history when the target is before the restore. It reports
+// success either way, so a backup is no base for recovery once a restore began
+// after it.
+func operatorRestoreStarts(c *controller.Context, namespace, cluster string) ([]metav1.Time, error) {
+	list := &pxcv1.PerconaXtraDBClusterRestoreList{}
+	if err := c.Client().List(c.Context(), list, client.InNamespace(namespace)); err != nil {
+		return nil, fmt.Errorf("list PerconaXtraDBClusterRestores: %w", err)
+	}
+	var out []metav1.Time
+	for i := range list.Items {
+		if list.Items[i].Spec.PXCCluster == cluster {
+			out = append(out, list.Items[i].CreationTimestamp)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Before(&out[j]) })
+	return out, nil
+}
+
+// restoredSince returns when the first restore after t began, nil when there is
+// none.
+func restoredSince(restoreStarts []metav1.Time, t *metav1.Time) *metav1.Time {
+	for i := range restoreStarts {
+		if t.Before(&restoreStarts[i]) {
+			return &restoreStarts[i]
+		}
+	}
+	return nil
 }
 
 // enqueueOperatorBackupInstance maps a PerconaXtraDBClusterBackup event to a
@@ -217,7 +260,14 @@ func collectStorageBackups(all []pxcv1.PerconaXtraDBClusterBackup, cluster, stor
 // safe direction: a client reading only the window must never be offered a
 // point it cannot restore. Restoring a specific Backup from before the gap is
 // unaffected -- only roll-forward is withdrawn.
-func pitrWindow(backups []pxcv1.PerconaXtraDBClusterBackup, earliestBase *metav1.Time) *corev1alpha1.InstanceBackupStoragePITRStatus {
+//
+// An in-place restore breaks the stream too, and the operator does not flag it
+// (see operatorRestoreStarts). The window starts at the first backup since.
+func pitrWindow(
+	backups []pxcv1.PerconaXtraDBClusterBackup,
+	earliestBase *metav1.Time,
+	restoreStarts []metav1.Time,
+) *corev1alpha1.InstanceBackupStoragePITRStatus {
 	if len(backups) == 0 || earliestBase == nil {
 		return &corev1alpha1.InstanceBackupStoragePITRStatus{
 			State:   corev1alpha1.PITRStateUnavailable,
@@ -249,6 +299,16 @@ func pitrWindow(backups []pxcv1.PerconaXtraDBClusterBackup, earliestBase *metav1
 	}
 
 	clean := backups[lastMarked+1:]
+	for len(clean) > 0 && restoredSince(restoreStarts, clean[0].Status.CompletedAt) != nil {
+		clean = clean[1:]
+	}
+	if len(clean) == 0 {
+		return &corev1alpha1.InstanceBackupStoragePITRStatus{
+			State:   corev1alpha1.PITRStateUnavailable,
+			Reason:  pitrReasonBackupRequired,
+			Message: "No backup has completed since the last restore. Take a new backup to resume point-in-time recovery",
+		}
+	}
 	earliest := clean[0].Status.CompletedAt
 	var truncatedAtBase bool
 	if earliest.Before(earliestBase) {

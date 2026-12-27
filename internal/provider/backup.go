@@ -573,10 +573,23 @@ func resolvePointInTimeSource(
 	if pending != nil {
 		return "", nil, pending, nil
 	}
+	broken, err := pitrStreamBroken(c, restore, sourceInstance, base)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if broken != nil {
+		return "", nil, &controller.RestoreExecutionStatus{
+			State: backupv1alpha1.RestoreStateFailed,
+			Message: fmt.Sprintf(
+				"The newest usable backup %q is older than the restore of instance %q at %s; it is no longer a base for point-in-time recovery. Take a new backup, or restore this one without point-in-time recovery",
+				base.Name, sourceInstance, broken.UTC().Format(time.RFC3339)),
+			OperatorRestoreRef: opRef,
+		}, nil
+	}
 
 	opBackup := &pxcv1.PerconaXtraDBClusterBackup{}
 	if err := c.Client().Get(c.Context(),
-		client.ObjectKey{Namespace: restore.Namespace, Name: base}, opBackup); err != nil {
+		client.ObjectKey{Namespace: restore.Namespace, Name: base.Name}, opBackup); err != nil {
 		if apierrors.IsNotFound(err) {
 			return "", nil, &controller.RestoreExecutionStatus{
 				State:              backupv1alpha1.RestoreStatePending,
@@ -584,7 +597,7 @@ func resolvePointInTimeSource(
 				OperatorRestoreRef: opRef,
 			}, nil
 		}
-		return "", nil, nil, fmt.Errorf("get operator backup %q: %w", base, err)
+		return "", nil, nil, fmt.Errorf("get operator backup %q: %w", base.Name, err)
 	}
 
 	if opBackup.Status.State == pxcv1.BackupFailed {
@@ -618,25 +631,24 @@ func resolvePointInTimeSource(
 		out.Date = pitr.Date.UTC().Format("2006-01-02 15:04:05")
 	}
 
-	return base, out, nil, nil
+	return base.Name, out, nil, nil
 }
 
-// selectPITRBaseBackup returns the name of the newest Succeeded Backup on the
-// given stream that completed at or before the recovery target. Binlogs are
-// replayed forward from it, so a base completed *after* the target cannot be
-// used.
+// selectPITRBaseBackup returns the newest Succeeded Backup on the given stream
+// that completed at or before the recovery target. Binlogs are replayed forward
+// from it, so a base completed *after* the target cannot be used.
 func selectPITRBaseBackup(
 	c *controller.Context,
 	namespace, instanceName, storageName string,
 	pitr *backupv1alpha1.DataSourcePointInTime,
 	opRef *common.TypedObjectRef,
-) (string, *controller.RestoreExecutionStatus) {
+) (*backupv1alpha1.Backup, *controller.RestoreExecutionStatus) {
 	list := &backupv1alpha1.BackupList{}
 	if err := c.Client().List(c.Context(), list,
 		client.InNamespace(namespace),
 		client.MatchingFields{controller.IndexBackupInstanceName: instanceName},
 	); err != nil {
-		return "", &controller.RestoreExecutionStatus{
+		return nil, &controller.RestoreExecutionStatus{
 			State:              backupv1alpha1.RestoreStatePending,
 			Message:            fmt.Sprintf("Listing backups for instance %q: %v", instanceName, err),
 			OperatorRestoreRef: opRef,
@@ -672,21 +684,48 @@ func selectPITRBaseBackup(
 		// before a v1-to-v2 migration's handover) stays Pending forever
 		// instead of ever reporting an outcome.
 		if pitr.Date != nil && pitr.Date.Time.Before(time.Now()) {
-			return "", &controller.RestoreExecutionStatus{
+			return nil, &controller.RestoreExecutionStatus{
 				State:              backupv1alpha1.RestoreStateFailed,
 				Message:            msg + "; the target is in the past and no backup can ever complete at or before it",
 				OperatorRestoreRef: opRef,
 			}
 		}
 
-		return "", &controller.RestoreExecutionStatus{
+		return nil, &controller.RestoreExecutionStatus{
 			State:              backupv1alpha1.RestoreStatePending,
 			Message:            msg,
 			OperatorRestoreRef: opRef,
 		}
 	}
 
-	return best.Name, nil
+	return best, nil
+}
+
+// pitrStreamBroken returns when the first restore of the source Instance after
+// the base backup began, nil when there was none. The operator would report a
+// recovery from such a base as Succeeded with writes missing; see
+// operatorRestoreStarts.
+func pitrStreamBroken(
+	c *controller.Context,
+	restore *backupv1alpha1.Restore,
+	sourceInstance string,
+	base *backupv1alpha1.Backup,
+) (*metav1.Time, error) {
+	// This runs on every reconcile; once the operator has the restore, neither
+	// that restore nor a later one says anything about its source.
+	err := c.Client().Get(c.Context(), client.ObjectKeyFromObject(restore), &pxcv1.PerconaXtraDBClusterRestore{})
+	if err == nil {
+		return nil, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("get PerconaXtraDBClusterRestore %q: %w", restore.Name, err)
+	}
+
+	starts, err := operatorRestoreStarts(c, restore.Namespace, sourceInstance)
+	if err != nil {
+		return nil, err
+	}
+	return restoredSince(starts, base.Status.CompletedAt), nil
 }
 
 // CleanupBackup deletes the operator backup resource. For DeletionPolicy: Retain,

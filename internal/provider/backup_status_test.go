@@ -48,7 +48,7 @@ func mkOpBackup(name string, offset time.Duration, restorable bool, gap bool) px
 func TestPITRWindow_NoBackups(t *testing.T) {
 	t.Parallel()
 
-	got := pitrWindow(nil, nil)
+	got := pitrWindow(nil, nil, nil)
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
@@ -63,7 +63,7 @@ func TestPITRWindow_NoInstanceBaseBackup(t *testing.T) {
 	// selectPITRBaseBackup could ever use as a base.
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("b1", 0, true, false),
-	}, nil)
+	}, nil, nil)
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
@@ -78,7 +78,7 @@ func TestPITRWindow_NoGapSpansAllBackups(t *testing.T) {
 		mkOpBackup("b1", 0, true, false),
 		mkOpBackup("b2", time.Hour, true, false),
 		mkOpBackup("b3", 2*time.Hour, true, false),
-	}, &earliestBase)
+	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -98,7 +98,7 @@ func TestPITRWindow_TruncatesAtGap(t *testing.T) {
 		mkOpBackup("b2", time.Hour, true, true),
 		mkOpBackup("b3", 2*time.Hour, true, false),
 		mkOpBackup("b4", 3*time.Hour, true, false),
-	}, &earliestBase)
+	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -114,7 +114,7 @@ func TestPITRWindow_NewestBackupMarkedIsUnavailable(t *testing.T) {
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("b1", 0, true, false),
 		mkOpBackup("b2", time.Hour, true, true),
-	}, &earliestBase)
+	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
@@ -135,7 +135,7 @@ func TestPITRWindow_OlderUnmarkedBackupsDoNotWidenWindow(t *testing.T) {
 		mkOpBackup("b2", time.Hour, true, false),
 		mkOpBackup("b3", 2*time.Hour, true, true),
 		mkOpBackup("b4", 3*time.Hour, true, false),
-	}, &earliestBase)
+	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, pitrBase.Add(3*time.Hour), got.EarliestRestorableTime.Time)
@@ -147,7 +147,7 @@ func TestPITRWindow_NoRestorableTimeYet(t *testing.T) {
 	earliestBase := metav1.NewTime(pitrBase)
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("b1", 0, false, false),
-	}, &earliestBase)
+	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
@@ -168,7 +168,7 @@ func TestPITRWindow_ClampsToInstanceBaseAfterAdoption(t *testing.T) {
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("v1-backup", 0, true, false),
 		mkOpBackup("v2-backup", 2*time.Hour, true, false),
-	}, &earliestBase)
+	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
@@ -185,7 +185,7 @@ func TestPITRWindow_NoInstanceBackupCompletedWithinStream(t *testing.T) {
 	earliestBase := metav1.NewTime(pitrBase.Add(10 * time.Hour))
 	got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
 		mkOpBackup("v1-backup", 0, true, false),
-	}, &earliestBase)
+	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
 	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
@@ -257,4 +257,32 @@ func TestCollectStorageBackups_FiltersAndSorts(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Equal(t, "older", got[0].Name, "results must be oldest first")
 	assert.Equal(t, "newer", got[1].Name)
+}
+
+func TestPITRWindow_AfterInPlaceRestore(t *testing.T) {
+	t.Parallel()
+
+	at := func(d time.Duration) metav1.Time { return metav1.NewTime(pitrBase.Add(d)) }
+	earliestBase := at(0)
+	before := mkOpBackup("before", 0, true, false)
+	// The operator keeps moving this forward after the restore.
+	before.Status.LatestRestorableTime = &metav1.Time{Time: pitrBase.Add(5 * time.Hour)}
+
+	t.Run("unavailable until a new backup completes", func(t *testing.T) {
+		t.Parallel()
+		got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{before}, &earliestBase, []metav1.Time{at(time.Hour), at(2 * time.Hour)})
+		require.NotNil(t, got)
+		assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+		assert.Equal(t, pitrReasonBackupRequired, got.Reason)
+	})
+
+	t.Run("starts at the first backup after the restore", func(t *testing.T) {
+		t.Parallel()
+		got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{
+			before, mkOpBackup("after", 2*time.Hour, true, false), mkOpBackup("later", 3*time.Hour, true, false),
+		}, &earliestBase, []metav1.Time{at(time.Hour)})
+		require.NotNil(t, got)
+		assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+		assert.True(t, got.EarliestRestorableTime.Time.Equal(pitrBase.Add(2*time.Hour)))
+	})
 }
