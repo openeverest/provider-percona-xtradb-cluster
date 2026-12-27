@@ -9,12 +9,13 @@ import (
 	"fmt"
 	"strings"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	s3class "github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/backupclasses"
+	"github.com/openeverest/provider-percona-xtradb-cluster/internal/openeverestcompat"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
 	corev1 "k8s.io/api/core/v1"
@@ -284,7 +285,7 @@ func applyBackupSettings(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster)
 // renderBackupStorage builds the operator storage of an entry the runtime
 // cleared to render. PXC speaks plain S3 to every S3 implementation.
 func renderBackupStorage(c *controller.Context, s controller.ResolvedBackupStorage) (*pxcv1.BackupStorageSpec, error) {
-	s3, _, err := c.BackupStorageS3(s.Storage)
+	s3, _, err := openeverestcompat.BackupStorageS3(c, s.Storage)
 	if err != nil {
 		return nil, err
 	}

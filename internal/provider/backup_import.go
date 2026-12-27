@@ -27,8 +27,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+
+	"github.com/openeverest/provider-percona-xtradb-cluster/internal/openeverestcompat"
 )
 
 // Compile-time interface check.
@@ -76,7 +78,7 @@ func (p *PXCProvider) ImportBackups(
 ) (controller.BackupImportExecutionStatus, error) {
 	l := log.FromContext(ctx).WithValues("backupImport", imp.Name, "storage", storage.Name)
 
-	s3c, err := controller.NewS3Client(ctx, p.client, storage)
+	s3c, err := openeverestcompat.NewS3Client(ctx, p.client, storage)
 	if err != nil {
 		return controller.BackupImportExecutionStatus{}, fmt.Errorf("build S3 client: %w", err)
 	}

@@ -21,7 +21,7 @@ import (
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
-	"github.com/openeverest/openeverest/v2/provider-runtime/reconciler"
+	"github.com/openeverest/openeverest/provider-runtime/v2/reconciler"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/provider"
 )

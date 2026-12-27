@@ -17,7 +17,7 @@ package provider
 import (
 	"testing"
 
-	"github.com/openeverest/openeverest/v2/provider-runtime/conformance"
+	"github.com/openeverest/openeverest/provider-runtime/v2/conformance"
 )
 
 var unverifiableFields = map[string]string{

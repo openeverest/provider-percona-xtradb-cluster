@@ -220,8 +220,8 @@ load-openeverest-controller-image: ## Import the OpenEverest controller image in
 
 .PHONY: install-crds
 install-crds: ## Install the pinned OpenEverest module's CRDs and the PXC CRDs into the cluster.
-	go mod download github.com/openeverest/openeverest/v2
-	crds="$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/v2)/config/crd/bases" && \
+	go mod download github.com/openeverest/openeverest/api/v2
+	crds="$$(go list -m -f '{{.Dir}}' github.com/openeverest/openeverest/api/v2)/crds" && \
 		kubectl apply --server-side -f "$$crds" && \
 		kubectl wait --for condition=established --timeout=60s -f "$$crds"
 	curl -fsSL https://raw.githubusercontent.com/percona/percona-xtradb-cluster-operator/v$(PXC_OPERATOR_VERSION)/deploy/crd.yaml \
