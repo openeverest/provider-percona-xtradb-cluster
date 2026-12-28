@@ -497,6 +497,15 @@ func TestMetricsExporterSidecar(t *testing.T) {
 	assert.Equal(t, []corev1.ContainerPort{{Name: "metrics", ContainerPort: 9104, Protocol: corev1.ProtocolTCP}}, sidecar.Ports)
 }
 
+// The exporter can't connect with a "?" in the password of its user.
+func TestGeneratedPasswordsWorkForTheMetricsExporter(t *testing.T) {
+	t.Parallel()
+
+	options := defaultSpec().PasswordGenerationOptions
+	require.NotNil(t, options, "the operator's own default includes ?")
+	assert.NotContains(t, options.Symbols, "?")
+}
+
 func TestPMMFollowsRequiredSources(t *testing.T) {
 	t.Parallel()
 

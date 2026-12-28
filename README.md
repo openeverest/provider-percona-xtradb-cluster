@@ -311,7 +311,12 @@ monitoring extension.
   reason `AgentTLSNotVerified`.
 - **Classes that scrape metrics** (Prometheus, VictoriaMetrics, …): while one is bound the
   provider runs a `mysqld_exporter` sidecar on the MySQL pods (adding or removing it restarts
-  them one at a time); it connects as the operator's `monitor` user. Once the cluster is
+  them one at a time); it connects as the operator's `monitor` user, whose password must not
+  contain `?`: the exporter can't connect with one
+  ([mysqld_exporter#1143](https://github.com/prometheus/mysqld_exporter/pull/1143)) and only
+  reports `mysql_up 0`. Generated passwords have no `?`, but clusters created with v0.6.3 or
+  earlier may: change the `monitor` key in the `everest-secrets-<instance>` Secret, then restart
+  the MySQL pods, because the exporter reads the password only at start. Once the cluster is
   Ready the exporter and HAProxy's own `/metrics` endpoint are published in
   `status.monitoring.sources`.
 - **Classes whose agents log in** (Releem, …): while one is bound, the provider copies the
