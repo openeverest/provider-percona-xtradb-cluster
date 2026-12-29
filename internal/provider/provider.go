@@ -439,8 +439,10 @@ func SyncPXC(c *controller.Context) error {
 		return err
 	}
 
-	usersSecretName := "everest-secrets-" + c.Name()
-
+	usersSecretName := credentialsSecret(c.Name())
+	if err := moveUsersSecret(c, usersSecretName); err != nil {
+		return err
+	}
 	pxc.Spec.SecretsName = usersSecretName
 
 	if err := applyMonitoring(c, pxc, spec); err != nil {
@@ -683,8 +685,8 @@ func dataSourceSecretName(c *controller.Context) (string, error) {
 	}
 	switch {
 	case sourceInstanceName != "":
-		// The source Instance's users secret follows the same naming convention.
-		return "everest-secrets-" + sourceInstanceName, nil
+		// The users Secret the source Instance's cluster reads.
+		return usersSecretOf(c, sourceInstanceName)
 	case c.Instance().Spec.UserSecretRef != nil:
 		// An External Backup (or any source with no live Instance) has no
 		// secret of its own to copy; the user names one directly instead.
@@ -852,7 +854,12 @@ func (p *PXCProvider) Cleanup(c *controller.Context) error {
 // buildConnectionDetails reads the PXC Users secret and combines it with host info
 // to produce a set of well-known connection details.
 func buildConnectionDetails(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster) (controller.ConnectionDetails, error) {
-	secretName := "everest-secrets-" + c.Name()
+	// The Secret the cluster reads, which Sync names; credentialsSecret
+	// until the cluster has its spec.
+	secretName := pxc.Spec.SecretsName
+	if secretName == "" {
+		secretName = credentialsSecret(c.Name())
+	}
 	secret := &corev1.Secret{}
 	if err := c.Get(secret, secretName); err != nil {
 		return controller.ConnectionDetails{}, fmt.Errorf("failed to get credentials secret %s: %w", secretName, err)

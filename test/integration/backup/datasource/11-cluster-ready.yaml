@@ -3,7 +3,7 @@
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-src-pxc-cluster
+  name: src-pxc-cluster-credentials
 type: Opaque
 stringData:
   root: test-password

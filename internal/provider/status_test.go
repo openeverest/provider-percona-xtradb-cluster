@@ -72,7 +72,7 @@ func statusContext(t *testing.T, spec oecorev1.InstanceSpec, objs ...client.Obje
 		Spec:       spec,
 	}
 	users := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "everest-secrets-" + statusTestName, Namespace: statusTestNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: statusTestName + "-credentials", Namespace: statusTestNamespace},
 		Data:       map[string][]byte{"root": []byte("secret")},
 	}
 
@@ -807,7 +807,7 @@ func TestStatusWithoutUsersSecret(t *testing.T) {
 			t.Parallel()
 
 			c := statusContext(t, oecorev1.InstanceSpec{}, tt.cluster, rolledOut("pxc"), haproxySet())
-			users := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "everest-secrets-" + statusTestName, Namespace: statusTestNamespace}}
+			users := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: statusTestName + "-credentials", Namespace: statusTestNamespace}}
 			require.NoError(t, c.Client().Delete(context.Background(), users))
 
 			got, err := StatusPXC(c)

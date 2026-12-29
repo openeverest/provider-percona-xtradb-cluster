@@ -136,7 +136,7 @@ func TestCheckRetainedCredentials(t *testing.T) {
 			Data:       map[string][]byte{"root": []byte(root)},
 		}
 	}
-	target := secret("everest-secrets-db", "old")
+	target := secret("db-credentials", "old")
 	internal := secret("internal-db", "old")
 	tests := []struct {
 		name    string

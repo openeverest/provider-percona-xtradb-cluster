@@ -9,6 +9,6 @@ metadata:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-pxc-bindings
+  name: pxc-bindings-credentials
 data:
   pmmservertoken: YWJjZGVm

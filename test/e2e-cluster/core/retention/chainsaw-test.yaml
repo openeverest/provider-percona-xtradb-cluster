@@ -168,7 +168,7 @@ spec:
               apiVersion: v1
               kind: Secret
               metadata:
-                name: everest-secrets-pxc-ret
+                name: pxc-ret-credentials
         - error:
             resource:
               apiVersion: v1

@@ -294,7 +294,7 @@ any time.
 
 | Value | Behaviour |
 |---|---|
-| `Delete` (default) | The PVCs are deleted with the Instance, along with the Secrets `everest-secrets-<name>` and `internal-<name>` that hold the database passwords. |
+| `Delete` (default) | The PVCs are deleted with the Instance, along with the Secrets `<name>-credentials` and `internal-<name>` that hold the database passwords. |
 | `Retain` | The PVCs and those Secrets are kept. |
 
 ```yaml

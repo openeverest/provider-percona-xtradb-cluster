@@ -45,7 +45,7 @@ import (
 const (
 	monTestInstance    = "db"
 	monTestNamespace   = "team-a"
-	monTestUsersSecret = "everest-secrets-db"
+	monTestUsersSecret = "db-credentials"
 	monTestPMMImage    = "percona/pmm-client:3.8.0"
 )
 
