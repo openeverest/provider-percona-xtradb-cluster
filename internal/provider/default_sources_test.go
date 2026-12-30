@@ -230,7 +230,7 @@ func TestDefaultSourcesAgree(t *testing.T) {
 		}
 		for path := range got {
 			assert.NotContains(t, path, ".resources.requests.", "pre-fills are limits only: %s", path)
-			if strings.HasPrefix(path, "spec.components.") && !strings.HasSuffix(path, ".serviceType") {
+			if strings.HasPrefix(path, "spec.components.") && !strings.HasSuffix(path, ".service.type") {
 				_, ok := want[path]
 				assert.True(t, ok, "%s has a uiSchema defaultValue but neither a Go default nor a preset value", path)
 			}

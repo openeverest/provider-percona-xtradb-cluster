@@ -17,7 +17,7 @@ CONTAINER_TOOL ?= docker
 # core from it; CI resolves the same commit from go.mod. Override it (e.g.
 # OPENEVEREST_REF=main) to build against another core ref.
 OPENEVEREST_REF ?= $(shell sed -n 's/.*"Hash":"\([0-9a-f]*\)".*/\1/p' \
-	"$$(go mod download -json github.com/openeverest/openeverest/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
+	"$$(go mod download -json github.com/openeverest/openeverest/api/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
 
 # Image URL to use all building/pushing image targets
 IMG ?= ghcr.io/openeverest/provider-percona-xtradb-cluster-dev:latest
