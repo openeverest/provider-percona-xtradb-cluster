@@ -26,6 +26,7 @@ import (
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -65,6 +66,7 @@ func backupContext(t *testing.T, entries []oecorev1.InstanceBackupStorage, funcs
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
+	require.NoError(t, appsv1.AddToScheme(scheme))
 	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
@@ -451,4 +453,76 @@ func TestBackupStorageAPIErrorsFailSync(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, apierrors.IsServiceUnavailable(err))
 	assert.Equal(t, map[string]string{"main": ""}, bsReasons(t, c), "a transient error is not a verdict on the storage")
+}
+
+// TestBackupOffStopsBinlogCollector covers an Instance whose backups are
+// switched off: the operator stops the binlog collector only while
+// spec.backup exists, so the section stays until the collector is gone.
+func TestBackupOffStopsBinlogCollector(t *testing.T) {
+	t.Parallel()
+
+	const image = "percona/percona-xtrabackup:8.4.0"
+	livePITR := bsLivePXC(pxcv1.PITRSpec{Enabled: true, StorageName: "main"}, "main")
+	livePITR.UID = "pxc-uid"
+	livePITR.Spec.Backup.Image = image
+	liveNoBackup := livePITR.DeepCopy()
+	liveNoBackup.Spec.Backup = nil
+	collector := func(owner *pxcv1.PerconaXtraDBCluster) *appsv1.Deployment {
+		d := &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: bsTestInstance + "-pitr", Namespace: bsTestNamespace},
+			Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+				Containers: []corev1.Container{{Name: "pitr", Image: image}},
+			}}},
+		}
+		if owner != nil {
+			d.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(owner, pxcv1.SchemeGroupVersion.WithKind("PerconaXtraDBCluster"))}
+		}
+		return d
+	}
+
+	for _, tt := range []struct {
+		name     string
+		disabled bool
+		objs     []client.Object
+		want     *pxcv1.BackupSpec
+	}{
+		{
+			name: "backup removed while the collector runs",
+			objs: []client.Object{livePITR, collector(livePITR)},
+			want: &pxcv1.BackupSpec{Image: image},
+		},
+		{
+			name:     "backup disabled while the collector runs",
+			disabled: true,
+			objs:     []client.Object{livePITR, collector(livePITR)},
+			want:     &pxcv1.BackupSpec{Image: image},
+		},
+		{
+			name: "collector left running without a backup section",
+			objs: []client.Object{liveNoBackup, collector(liveNoBackup)},
+			want: &pxcv1.BackupSpec{Image: image},
+		},
+		{name: "collector gone", objs: []client.Object{livePITR}},
+		{name: "unrelated Deployment with the collector's name", objs: []client.Object{liveNoBackup, collector(nil)}},
+		{name: "cluster not created yet"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			objs := make([]client.Object, 0, len(tt.objs))
+			for _, o := range tt.objs {
+				objs = append(objs, o.DeepCopyObject().(client.Object))
+			}
+			c := backupContext(t, []oecorev1.InstanceBackupStorage{bsPITREntry("main", "")}, interceptor.Funcs{}, objs...)
+			if tt.disabled {
+				c.Instance().Spec.Backup.Enabled = false
+			} else {
+				c.Instance().Spec.Backup = nil
+			}
+			pxc := &pxcv1.PerconaXtraDBCluster{}
+
+			require.NoError(t, applyBackupSettings(c, pxc))
+
+			assert.Equal(t, tt.want, pxc.Spec.Backup)
+		})
+	}
 }
