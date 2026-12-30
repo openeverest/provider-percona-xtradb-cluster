@@ -2,8 +2,8 @@ apiVersion: v2
 name: provider-percona-xtradb-cluster
 description: A Helm chart for deploying the OpenEverest Percona XtraDB Cluster provider
 type: application
-version: 0.6.3
-appVersion: "0.6.3"
+version: 0.7.0
+appVersion: "0.7.0"
 keywords:
   - openeverest
   - percona
