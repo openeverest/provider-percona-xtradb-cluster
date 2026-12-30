@@ -11,15 +11,18 @@ spec:
     engine:
       type: pxc
       replicas: 1
+      # 2Gi of memory picks the Small preset, so this real single-node start
+      # also checks the periods Galera bounds by evs.suspect_timeout (#142).
+      # Its gcache and redo log need more than 1Gi of storage.
       storage:
-        size: 1Gi
+        size: 2Gi
       resources:
         limits:
           cpu: 600m
-          memory: 1Gi
+          memory: 2Gi
         requests:
           cpu: 600m
-          memory: 1Gi
+          memory: 2Gi
     proxy:
       type: proxysql
       replicas: 1

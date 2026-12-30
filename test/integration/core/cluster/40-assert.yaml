@@ -20,6 +20,10 @@ metadata:
 spec:
   pxc:
     size: 1
+    # 4G of memory picks the Small preset, whose evs.inactive_check_period
+    # (PT3S) Galera refuses next to the single-node suspect timeout (#142).
+    (contains(configuration, 'evs.suspect_timeout=PT5S;')): true
+    (contains(configuration, 'evs.inactive_check_period=PT1S;')): true
   haproxy:
     enabled: true
     size: 1
