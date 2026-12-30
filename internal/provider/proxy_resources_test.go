@@ -18,8 +18,8 @@ import (
 	"context"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,10 +46,10 @@ func proxyResourcesContext(t *testing.T, objs ...client.Object) *controller.Cont
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, appsv1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: proxyResourcesTestInstance, Namespace: proxyResourcesTestNamespace, UID: "instance-uid"},
 	}
 
@@ -76,7 +76,7 @@ func TestBuildProxySQLPVC(t *testing.T) {
 
 	tests := []struct {
 		name               string
-		storage            *corev1alpha1.Storage
+		storage            *oecorev1.Storage
 		existing           *corev1.PersistentVolumeClaimSpec
 		engineStorageClass *string
 		wantSize           string
@@ -94,18 +94,18 @@ func TestBuildProxySQLPVC(t *testing.T) {
 		},
 		{
 			name:      "an explicit proxy storage class wins over the engine's",
-			storage:   &corev1alpha1.Storage{StorageClass: &gp2},
+			storage:   &oecorev1.Storage{StorageClass: &gp2},
 			wantSize:  "2Gi",
 			wantClass: &gp2,
 		},
 		{
 			name:     "an explicit size is honored",
-			storage:  &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+			storage:  &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 			wantSize: "10Gi",
 		},
 		{
 			name: "size can only grow",
-			storage: &corev1alpha1.Storage{
+			storage: &oecorev1.Storage{
 				Size: resource.MustParse("1Gi"),
 			},
 			existing: &corev1.PersistentVolumeClaimSpec{
@@ -117,7 +117,7 @@ func TestBuildProxySQLPVC(t *testing.T) {
 		},
 		{
 			name: "growing beyond the existing size is honored",
-			storage: &corev1alpha1.Storage{
+			storage: &oecorev1.Storage{
 				Size: resource.MustParse("10Gi"),
 			},
 			existing: &corev1.PersistentVolumeClaimSpec{
@@ -129,7 +129,7 @@ func TestBuildProxySQLPVC(t *testing.T) {
 		},
 		{
 			name: "an existing storage class is never replaced",
-			storage: &corev1alpha1.Storage{
+			storage: &oecorev1.Storage{
 				StorageClass: &gp2,
 			},
 			existing: &corev1.PersistentVolumeClaimSpec{
@@ -164,7 +164,7 @@ func TestProxySQLVolumeSpec(t *testing.T) {
 	t.Run("new cluster gets a PersistentVolumeClaim", func(t *testing.T) {
 		t.Parallel()
 		c := proxyResourcesContext(t)
-		got, err := proxySQLVolumeSpec(c, corev1alpha1.ComponentSpec{}, nil)
+		got, err := proxySQLVolumeSpec(c, oecorev1.ComponentSpec{}, nil)
 		require.NoError(t, err)
 		require.NotNil(t, got.PersistentVolumeClaim)
 		assert.Nil(t, got.EmptyDir)
@@ -177,8 +177,8 @@ func TestProxySQLVolumeSpec(t *testing.T) {
 		existing := existingPXCWithProxySQLVolume(&pxcv1.VolumeSpec{EmptyDir: &corev1.EmptyDirVolumeSource{}})
 		c := proxyResourcesContext(t, existing)
 
-		storage := &corev1alpha1.Storage{Size: resource.MustParse("10Gi")}
-		got, err := proxySQLVolumeSpec(c, corev1alpha1.ComponentSpec{Storage: storage}, nil)
+		storage := &oecorev1.Storage{Size: resource.MustParse("10Gi")}
+		got, err := proxySQLVolumeSpec(c, oecorev1.ComponentSpec{Storage: storage}, nil)
 		require.NoError(t, err)
 		assert.Nil(t, got.PersistentVolumeClaim)
 		require.NotNil(t, got.EmptyDir)
@@ -195,8 +195,8 @@ func TestProxySQLVolumeSpec(t *testing.T) {
 		})
 		c := proxyResourcesContext(t, existing)
 
-		storage := &corev1alpha1.Storage{Size: resource.MustParse("1Gi")}
-		got, err := proxySQLVolumeSpec(c, corev1alpha1.ComponentSpec{Storage: storage}, nil)
+		storage := &oecorev1.Storage{Size: resource.MustParse("1Gi")}
+		got, err := proxySQLVolumeSpec(c, oecorev1.ComponentSpec{Storage: storage}, nil)
 		require.NoError(t, err)
 		require.NotNil(t, got.PersistentVolumeClaim)
 		size := got.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage]

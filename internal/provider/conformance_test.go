@@ -17,7 +17,7 @@ package provider
 import (
 	"testing"
 
-	"github.com/openeverest/openeverest/v2/provider-runtime/conformance"
+	"github.com/openeverest/openeverest/provider-runtime/v2/conformance"
 )
 
 var unverifiableFields = map[string]string{
@@ -44,8 +44,8 @@ var unverifiableFields = map[string]string{
 	// conformance harness probes their paths with ClusterIP, so the upstream
 	// CR correctly has no observable range value. Exposure unit tests cover
 	// LoadBalancer, ClusterIP, and NodePort behavior.
-	"spec.components.engine.service.loadBalancerService.sourceRanges": "only propagated for LoadBalancer; the harness probes with ClusterIP; see TestBuildServiceExposeSourceRanges",
-	"spec.components.proxy.service.loadBalancerService.sourceRanges":  "only propagated for LoadBalancer; the harness probes with ClusterIP; see TestBuildServiceExposeSourceRanges",
+	"spec.components.engine.service.loadBalancerSourceRanges": "only propagated for LoadBalancer; the harness probes with ClusterIP; see TestBuildServiceExposeSourceRanges",
+	"spec.components.proxy.service.loadBalancerSourceRanges":  "only propagated for LoadBalancer; the harness probes with ClusterIP; see TestBuildServiceExposeSourceRanges",
 }
 
 func TestUISchemaIsReconciled(t *testing.T) {

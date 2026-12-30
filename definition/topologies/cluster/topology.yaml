@@ -248,7 +248,7 @@ ui:
             maxRows: 8
         proxyExposure:
           uiType: select
-          path: spec.components.proxy.service.serviceType
+          path: spec.components.proxy.service.type
           fieldParams:
             label: "Exposure"
             helperText: "How clients reach the proxy. ClusterIP keeps it reachable only from inside the Kubernetes cluster. For NodePort, see https://openeverest.io/docs/current/networking/nodeport_support/ for how to access your database."
@@ -289,7 +289,7 @@ ui:
                   required: true
         proxySourceRanges:
           uiType: list
-          path: spec.components.proxy.service.loadBalancerService.sourceRanges
+          path: spec.components.proxy.service.loadBalancerSourceRanges
           fieldParams:
             label: "Load balancer source ranges"
             addButtonLabel: "Add range"
@@ -494,7 +494,7 @@ ui:
             - policy
         engineExposure:
           uiType: select
-          path: spec.components.engine.service.serviceType
+          path: spec.components.engine.service.type
           fieldParams:
             label: "Direct database exposure"
             helperText: "How clients reach the engine nodes directly, bypassing the proxy. ClusterIP keeps it reachable only from inside the Kubernetes cluster. Most clients should go through the proxy instead; this is for clients that need a direct connection to a specific node."
@@ -537,7 +537,7 @@ ui:
                   required: true
         engineSourceRanges:
           uiType: list
-          path: spec.components.engine.service.loadBalancerService.sourceRanges
+          path: spec.components.engine.service.loadBalancerSourceRanges
           fieldParams:
             label: "Load balancer source ranges"
             addButtonLabel: "Add range"

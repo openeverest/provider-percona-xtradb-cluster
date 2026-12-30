@@ -132,7 +132,7 @@ spec:
               kubectl -n $NAMESPACE delete instance/test-pxc-tls pxc.pxc.percona.com/test-pxc-tls --wait=false --ignore-not-found && sleep 5
               kubectl -n $NAMESPACE patch pxc.pxc.percona.com/test-pxc-tls -p '{"metadata":{"finalizers":null}}' --type merge || true
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-pxc-tls
             for:

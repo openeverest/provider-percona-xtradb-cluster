@@ -20,10 +20,10 @@ import (
 	"net"
 	"net/url"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/backupclasses"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/components"
@@ -130,7 +130,7 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 // mean no requests or limits. The size is left unset when the engine sets
 // none, which only a legacy Instance does; see
 // legacyEngineStorage.
-func applyEngineSizing(pod *pxcv1.PodSpec, engine corev1alpha1.ComponentSpec) {
+func applyEngineSizing(pod *pxcv1.PodSpec, engine oecorev1.ComponentSpec) {
 	pod.Resources = engineResources(engine)
 	if engine.Storage == nil {
 		return
@@ -165,14 +165,14 @@ func proxyReplicas(c *controller.Context) int32 {
 	return replicasOrDefault(c.Instance().Spec.Components[common.ComponentProxy], defaultProxyReplicas)
 }
 
-func replicasOrDefault(component corev1alpha1.ComponentSpec, def int32) int32 {
+func replicasOrDefault(component oecorev1.ComponentSpec, def int32) int32 {
 	if component.Replicas != nil {
 		return *component.Replicas
 	}
 	return def
 }
 
-func imageForComponentTypeVersion(spec *corev1alpha1.ProviderSpec, componentType, version string) string {
+func imageForComponentTypeVersion(spec *oecorev1.ProviderSpec, componentType, version string) string {
 	ct, ok := spec.ComponentTypes[componentType]
 	if !ok {
 		return ""
@@ -185,7 +185,7 @@ func imageForComponentTypeVersion(spec *corev1alpha1.ProviderSpec, componentType
 	return ""
 }
 
-func defaultImageForComponentType(spec *corev1alpha1.ProviderSpec, componentType string) string {
+func defaultImageForComponentType(spec *oecorev1.ProviderSpec, componentType string) string {
 	if image := controller.GetDefaultImage(spec, componentType); image != "" {
 		return image
 	}
@@ -201,7 +201,7 @@ func defaultImageForComponentType(spec *corev1alpha1.ProviderSpec, componentType
 	return ""
 }
 
-func backupImageForEngineVersion(spec *corev1alpha1.ProviderSpec, engineVersion string) string {
+func backupImageForEngineVersion(spec *oecorev1.ProviderSpec, engineVersion string) string {
 	if spec == nil || engineVersion == "" {
 		return ""
 	}
@@ -222,7 +222,7 @@ func backupImageForEngineVersion(spec *corev1alpha1.ProviderSpec, engineVersion 
 	return defaultImageForComponentType(spec, common.ComponentBackup)
 }
 
-func imageForBundledProxy(c *controller.Context, spec *corev1alpha1.ProviderSpec, proxyType string) (string, error) {
+func imageForBundledProxy(c *controller.Context, spec *oecorev1.ProviderSpec, proxyType string) (string, error) {
 	selectedBundle := controller.EffectiveVersionBundleName(spec, c.Instance())
 	if selectedBundle != "" {
 		bundle, err := controller.ResolveVersionBundle(spec, selectedBundle)
@@ -504,7 +504,7 @@ func SyncPXC(c *controller.Context) error {
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    false,
 				State:   controller.DataSourceStateWaiting,
-				Reason:  corev1alpha1.ReasonDataSourceWaitingForCluster,
+				Reason:  oecorev1.ReasonDataSourceWaitingForCluster,
 				Message: "waiting for PerconaXtraDBCluster to be Ready",
 			})
 			return nil
@@ -639,11 +639,11 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    true,
 				State:   controller.DataSourceStateFailed,
-				Reason:  corev1alpha1.ReasonDataSourceFailed,
+				Reason:  oecorev1.ReasonDataSourceFailed,
 				Message: message,
 			})
 			return &controller.DataSourceConfigError{
-				Reason:  corev1alpha1.ReasonDataSourceFailed,
+				Reason:  oecorev1.ReasonDataSourceFailed,
 				Message: message,
 			}
 		}
@@ -704,11 +704,11 @@ func dataSourceSecretName(c *controller.Context) (string, error) {
 func dataSourceInstanceName(c *controller.Context) (string, error) {
 	ds := c.Instance().Spec.DataSource
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		if ds.Backup == nil || ds.Backup.BackupRef.Name == "" {
 			return "", nil
 		}
-		srcBackup := &backupv1alpha1.Backup{}
+		srcBackup := &backupv1.Backup{}
 		if err := c.Get(srcBackup, ds.Backup.BackupRef.Name); err != nil {
 			if apierrors.IsNotFound(err) {
 				return "", nil
@@ -720,7 +720,7 @@ func dataSourceInstanceName(c *controller.Context) (string, error) {
 			return "", nil
 		}
 		return srcBackup.Spec.Origin.InstanceRef.Name, nil
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		if ds.PointInTime == nil || ds.PointInTime.Source.InstanceRef == nil {
 			return "", nil
 		}
@@ -797,8 +797,8 @@ func NewPXCProviderInterface() *PXCProvider {
 		SchemeFuncs: []func(*runtime.Scheme) error{
 			pxcv1.SchemeBuilder.AddToScheme,
 			// Sync lists MonitoringBindings and the conformance harness's scheme has only these.
-			monitoringv1alpha1.SchemeBuilder.AddToScheme,
-			backupv1alpha1.SchemeBuilder.AddToScheme,
+			monitoringv1.SchemeBuilder.AddToScheme,
+			backupv1.SchemeBuilder.AddToScheme,
 			// StatefulSets are read to tell whether the cluster has rolled out.
 			appsv1.AddToScheme,
 		},
@@ -817,7 +817,7 @@ func NewPXCProviderInterface() *PXCProvider {
 			// as one reaches a terminal state. The engine usually reports ready
 			// before the Restore CR does, so without this the Instance would
 			// keep reporting it until an unrelated event arrived.
-			controller.WatchExternal(&backupv1alpha1.Restore{},
+			controller.WatchExternal(&backupv1.Restore{},
 				handler.EnqueueRequestsFromMapFunc(enqueueRestoreInstance()),
 			),
 			// Watch the cluster's StatefulSets: the Instance has converged
@@ -909,7 +909,7 @@ func buildConnectionDetails(c *controller.Context, pxc *pxcv1.PerconaXtraDBClust
 var _ controller.ProviderInterface = (*PXCProvider)(nil)
 var _ controller.WatchProvider = (*PXCProvider)(nil)
 
-func engineConfigurationFromComponent(component corev1alpha1.ComponentSpec) (string, error) {
+func engineConfigurationFromComponent(component oecorev1.ComponentSpec) (string, error) {
 	if component.Parameters == nil || len(component.Parameters.Raw) == 0 {
 		return "", nil
 	}
@@ -925,7 +925,7 @@ func engineConfigurationFromComponent(component corev1alpha1.ComponentSpec) (str
 // configuration, this is passed through verbatim rather than parsed, since
 // the operator applies it as raw config file content (haproxy.cfg or
 // proxysql.cnf, depending on the selected proxy type).
-func proxyConfigurationFromComponent(proxy corev1alpha1.ComponentSpec) (string, error) {
+func proxyConfigurationFromComponent(proxy oecorev1.ComponentSpec) (string, error) {
 	if proxy.Parameters == nil || len(proxy.Parameters.Raw) == 0 {
 		return "", nil
 	}
@@ -936,7 +936,7 @@ func proxyConfigurationFromComponent(proxy corev1alpha1.ComponentSpec) (string, 
 	return cfg.Configuration, nil
 }
 
-func applyServiceExpose(pxc *pxcv1.PerconaXtraDBCluster, engine, proxy corev1alpha1.ComponentSpec) {
+func applyServiceExpose(pxc *pxcv1.PerconaXtraDBCluster, engine, proxy oecorev1.ComponentSpec) {
 	if expose := buildServiceExpose(engine.Service); expose != nil {
 		pxc.Spec.PXC.Expose = *expose
 	}
@@ -953,19 +953,19 @@ func applyServiceExpose(pxc *pxcv1.PerconaXtraDBCluster, engine, proxy corev1alp
 	}
 }
 
-func buildServiceExpose(svc *corev1alpha1.Service) *pxcv1.ServiceExpose {
+func buildServiceExpose(svc *oecorev1.Service) *pxcv1.ServiceExpose {
 	if svc == nil {
 		return nil
 	}
 
 	expose := &pxcv1.ServiceExpose{
-		Type: svc.ServiceType,
+		Type: svc.Type,
 	}
 	if len(svc.Annotations) > 0 {
 		expose.Annotations = svc.Annotations
 	}
-	if svc.ServiceType == corev1.ServiceTypeLoadBalancer && svc.LoadBalancerService != nil {
-		ranges := svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges()
+	if svc.Type == corev1.ServiceTypeLoadBalancer {
+		ranges := svc.LoadBalancerSourceRanges.NormalizedSourceRanges()
 		if len(ranges) > 0 {
 			expose.LoadBalancerSourceRanges = []string(ranges)
 		}

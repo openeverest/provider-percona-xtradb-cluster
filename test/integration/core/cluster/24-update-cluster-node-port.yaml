@@ -1,4 +1,4 @@
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-pxc-cluster
@@ -19,7 +19,7 @@ spec:
       storage:
         size: 25Gi
       service:
-        serviceType: NodePort
+        type: NodePort
     proxy:
       type: haproxy
       replicas: 1

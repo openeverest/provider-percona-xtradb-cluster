@@ -1,6 +1,6 @@
 # Single-node + HAProxy is the smallest topology the operator will actually
 # start (see test/e2e-cluster/datasource/backup/30-create-source.yaml).
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pxc-issuer

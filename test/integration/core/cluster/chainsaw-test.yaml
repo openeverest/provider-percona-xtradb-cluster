@@ -211,7 +211,7 @@ spec:
               kubectl -n $NAMESPACE delete instance/test-pxc-proxysql pxc.pxc.percona.com/test-pxc-proxysql --wait=false --ignore-not-found && sleep 5
               kubectl -n $NAMESPACE patch pxc.pxc.percona.com/test-pxc-proxysql -p '{"metadata":{"finalizers":null}}' --type merge || true
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-pxc-proxysql
             for:
@@ -230,7 +230,7 @@ spec:
               kubectl -n $NAMESPACE delete instance/test-pxc-cluster pxc.pxc.percona.com/test-pxc-cluster --wait=false --ignore-not-found && sleep 5
               kubectl -n $NAMESPACE patch pxc.pxc.percona.com/test-pxc-cluster -p '{"metadata":{"finalizers":null}}' --type merge || true
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-pxc-cluster
             for:

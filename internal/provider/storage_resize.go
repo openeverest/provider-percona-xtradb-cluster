@@ -18,8 +18,8 @@ import (
 	"fmt"
 	"math"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -185,7 +185,7 @@ func roundUpGiB(q resource.Quantity) resource.Quantity {
 }
 
 // hasEngineStorageSize reports whether the engine sets its storage size.
-func hasEngineStorageSize(engine corev1alpha1.ComponentSpec) bool {
+func hasEngineStorageSize(engine oecorev1.ComponentSpec) bool {
 	return engine.Storage != nil && !engine.Storage.Size.IsZero()
 }
 

@@ -28,10 +28,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller/validationtest"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller/validationtest"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 )
@@ -42,8 +42,8 @@ const (
 )
 
 // component applies mutate to the named component of the Instance.
-func component(name string, mutate func(*corev1alpha1.ComponentSpec)) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
+func component(name string, mutate func(*oecorev1.ComponentSpec)) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		c := in.Spec.Components[name]
 		mutate(&c)
 		in.Spec.Components[name] = c
@@ -51,14 +51,14 @@ func component(name string, mutate func(*corev1alpha1.ComponentSpec)) func(*core
 }
 
 // proxyType sets the proxy component's type.
-func proxyType(t string) func(*corev1alpha1.Instance) {
-	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) { c.Type = t })
+func proxyType(t string) func(*oecorev1.Instance) {
+	return component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) { c.Type = t })
 }
 
 // proxySQL makes the proxy ProxySQL with the given CPU and memory limits; an
 // empty one is left out.
-func proxySQL(cpu, memory string) func(*corev1alpha1.Instance) {
-	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+func proxySQL(cpu, memory string) func(*oecorev1.Instance) {
+	return component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) {
 		c.Type = common.ProxyTypeProxySQL
 		c.Resources = &corev1.ResourceRequirements{Limits: corev1.ResourceList{}}
 		if cpu != "" {
@@ -71,8 +71,8 @@ func proxySQL(cpu, memory string) func(*corev1alpha1.Instance) {
 }
 
 // proxySQLRequests makes the proxy ProxySQL with only a memory request.
-func proxySQLRequests(memory string) func(*corev1alpha1.Instance) {
-	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+func proxySQLRequests(memory string) func(*oecorev1.Instance) {
+	return component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) {
 		c.Type = common.ProxyTypeProxySQL
 		c.Resources = &corev1.ResourceRequirements{Requests: corev1.ResourceList{
 			corev1.ResourceMemory: resource.MustParse(memory),
@@ -82,8 +82,8 @@ func proxySQLRequests(memory string) func(*corev1alpha1.Instance) {
 
 // componentResources sets a component's CPU and memory requests and limits;
 // an empty one is left out.
-func componentResources(name, cpuRequest, cpuLimit, memRequest, memLimit string) func(*corev1alpha1.Instance) {
-	return component(name, func(c *corev1alpha1.ComponentSpec) {
+func componentResources(name, cpuRequest, cpuLimit, memRequest, memLimit string) func(*oecorev1.Instance) {
+	return component(name, func(c *oecorev1.ComponentSpec) {
 		c.Resources = &corev1.ResourceRequirements{}
 		for list, values := range map[*corev1.ResourceList][2]string{
 			&c.Resources.Requests: {cpuRequest, memRequest},
@@ -103,16 +103,16 @@ func componentResources(name, cpuRequest, cpuLimit, memRequest, memLimit string)
 }
 
 // proxyStorage sets the proxy component's storage.
-func proxyStorage(size string) func(*corev1alpha1.Instance) {
-	return component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
-		c.Storage = &corev1alpha1.Storage{Size: resource.MustParse(size)}
+func proxyStorage(size string) func(*oecorev1.Instance) {
+	return component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) {
+		c.Storage = &oecorev1.Storage{Size: resource.MustParse(size)}
 	})
 }
 
 // engineConfigAndMemory sets the engine component's raw configuration and
 // memory limit.
-func engineConfigAndMemory(configuration, memory string) func(*corev1alpha1.Instance) {
-	return component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+func engineConfigAndMemory(configuration, memory string) func(*oecorev1.Instance) {
+	return component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 		c.Parameters = &runtime.RawExtension{Raw: []byte(`{"configuration":` + strconv.Quote(configuration) + `}`)}
 		c.Resources = &corev1.ResourceRequirements{
 			Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(memory)},
@@ -121,13 +121,13 @@ func engineConfigAndMemory(configuration, memory string) func(*corev1alpha1.Inst
 }
 
 // pitr enables backups on storages, with PITR on each one given parameters.
-func pitr(parameters ...string) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
-		in.Spec.Backup = &corev1alpha1.InstanceBackupSpec{Enabled: true}
+func pitr(parameters ...string) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
+		in.Spec.Backup = &oecorev1.InstanceBackupSpec{Enabled: true}
 		for i, raw := range parameters {
-			s := corev1alpha1.InstanceBackupStorage{}
+			s := oecorev1.InstanceBackupStorage{}
 			s.StorageRef.Name = "s3-" + string(rune('a'+i))
-			s.PITR = &corev1alpha1.InstanceBackupStoragePITR{Enabled: true}
+			s.PITR = &oecorev1.InstanceBackupStoragePITR{Enabled: true}
 			if raw != "" {
 				s.PITR.Parameters = &runtime.RawExtension{Raw: []byte(raw)}
 			}
@@ -138,14 +138,14 @@ func pitr(parameters ...string) func(*corev1alpha1.Instance) {
 
 // schedules gives the Instance one backup storage with the given schedules,
 // all enabled.
-func schedules(list ...corev1alpha1.InstanceBackupSchedule) func(*corev1alpha1.Instance) {
-	return func(in *corev1alpha1.Instance) {
+func schedules(list ...oecorev1.InstanceBackupSchedule) func(*oecorev1.Instance) {
+	return func(in *oecorev1.Instance) {
 		for i := range list {
 			list[i].Enabled = true
 		}
-		in.Spec.Backup = &corev1alpha1.InstanceBackupSpec{
+		in.Spec.Backup = &oecorev1.InstanceBackupSpec{
 			Enabled: true,
-			Storages: []corev1alpha1.InstanceBackupStorage{{
+			Storages: []oecorev1.InstanceBackupStorage{{
 				StorageRef: apicommon.ObjectRef{Name: "s3-a"},
 				Schedules:  list,
 			}},
@@ -161,7 +161,7 @@ func TestValidate(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		mutate func(*corev1alpha1.Instance)
+		mutate func(*oecorev1.Instance)
 		want   []string
 	}{
 		{name: "valid cluster"},
@@ -186,7 +186,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "HAProxy has no resources minimum",
-			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{}
 			}),
 		},
@@ -201,7 +201,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "engine with empty resources runs unbounded",
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Resources = &corev1.ResourceRequirements{}
 			}),
 		},
@@ -233,40 +233,40 @@ func TestValidate(t *testing.T) {
 		{name: "proxy type unset defaults to haproxy", mutate: proxyType("")},
 		{
 			name: "proxy with nothing set",
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentProxy] = corev1alpha1.ComponentSpec{}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentProxy] = oecorev1.ComponentSpec{}
 			},
 		},
 		{
 			name: "engine with nothing set needs a storage size",
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{}
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{}
 			},
 			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name: "engine with only a storage size",
-			mutate: func(in *corev1alpha1.Instance) {
-				in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{
-					Storage: &corev1alpha1.Storage{Size: resource.MustParse("25Gi")},
+			mutate: func(in *oecorev1.Instance) {
+				in.Spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{
+					Storage: &oecorev1.Storage{Size: resource.MustParse("25Gi")},
 				}
 			},
 		},
 		{
 			name: "engine storage with only a class needs a size",
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
-				c.Storage = &corev1alpha1.Storage{StorageClass: new("gp3")}
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
+				c.Storage = &oecorev1.Storage{StorageClass: new("gp3")}
 			}),
 			want: []string{"spec.components[engine].storage.size"},
 		},
 		{
 			name:   "missing proxy",
-			mutate: func(in *corev1alpha1.Instance) { delete(in.Spec.Components, common.ComponentProxy) },
+			mutate: func(in *oecorev1.Instance) { delete(in.Spec.Components, common.ComponentProxy) },
 			want:   []string{"spec.components[proxy]"},
 		},
 		{
 			name: "missing proxy without a topology type",
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Topology = nil
 				delete(in.Spec.Components, common.ComponentProxy)
 			},
@@ -274,20 +274,20 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:   "zero engine replicas",
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = new(int32(0)) }),
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Replicas = new(int32(0)) }),
 			want:   []string{"spec.components[engine].replicas"},
 		},
 		{
 			name: "zero engine replicas without a topology type",
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				in.Spec.Topology = nil
-				component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) { c.Replicas = new(int32(0)) })(in)
+				component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) { c.Replicas = new(int32(0)) })(in)
 			},
 			want: []string{"spec.components[engine].replicas"},
 		},
 		{
 			name:   "zero proxy replicas",
-			mutate: component(common.ComponentProxy, func(c *corev1alpha1.ComponentSpec) { c.Replicas = new(int32(0)) }),
+			mutate: component(common.ComponentProxy, func(c *oecorev1.ComponentSpec) { c.Replicas = new(int32(0)) }),
 			want:   []string{"spec.components[proxy].replicas"},
 		},
 		{
@@ -316,7 +316,7 @@ func TestValidate(t *testing.T) {
 			// No memory limit (or request) to compare against: nothing to
 			// reject.
 			name: "buffer pool with no memory limit set",
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"configuration":"[mysqld]\ninnodb_buffer_pool_size = 1398838681\n"}`)}
 				c.Resources = nil
 			}),
@@ -327,20 +327,20 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name: "storage on a ProxySQL proxy is allowed",
-			mutate: func(in *corev1alpha1.Instance) {
+			mutate: func(in *oecorev1.Instance) {
 				proxySQL("", "1Gi")(in)
 				proxyStorage("5Gi")(in)
 			},
 		},
 		{
 			name: "Delete storage reclaim policy",
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"storageReclaimPolicy":"Delete"}`)}
 			}),
 		},
 		{
 			name: "unknown storage reclaim policy",
-			mutate: component(common.ComponentEngine, func(c *corev1alpha1.ComponentSpec) {
+			mutate: component(common.ComponentEngine, func(c *oecorev1.ComponentSpec) {
 				c.Parameters = &runtime.RawExtension{Raw: []byte(`{"storageReclaimPolicy":"Recycle"}`)}
 			}),
 			want: []string{"spec.components[engine].parameters.storageReclaimPolicy"},
@@ -358,20 +358,20 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:   "schedule name is an arbitrary user-facing identifier",
-			mutate: schedules(corev1alpha1.InstanceBackupSchedule{Name: "nightly-full", Cron: "0 1 * * *"}),
+			mutate: schedules(oecorev1.InstanceBackupSchedule{Name: "nightly-full", Cron: "0 1 * * *"}),
 		},
 		{
 			name: "two schedules on the same storage are allowed",
 			mutate: schedules(
-				corev1alpha1.InstanceBackupSchedule{Name: "weekly", Cron: "0 1 * * 0"},
-				corev1alpha1.InstanceBackupSchedule{Name: "monthly", Cron: "0 1 1 * *"},
+				oecorev1.InstanceBackupSchedule{Name: "weekly", Cron: "0 1 * * 0"},
+				oecorev1.InstanceBackupSchedule{Name: "monthly", Cron: "0 1 1 * *"},
 			),
 		},
 		{
 			name: "duplicate schedule name",
 			mutate: schedules(
-				corev1alpha1.InstanceBackupSchedule{Name: "nightly", Cron: "0 1 * * *"},
-				corev1alpha1.InstanceBackupSchedule{Name: "nightly", Cron: "0 2 * * *"},
+				oecorev1.InstanceBackupSchedule{Name: "nightly", Cron: "0 1 * * *"},
+				oecorev1.InstanceBackupSchedule{Name: "nightly", Cron: "0 2 * * *"},
 			),
 			want: []string{"spec.backup.storages[0].schedules[1].name"},
 		},
@@ -485,10 +485,10 @@ func TestValidateStorageSizeRequired(t *testing.T) {
 	p := NewPXCProviderInterface()
 	sizePath := "spec.components[engine].storage.size"
 
-	load := func(size bool, resourceVersion string) *corev1alpha1.Instance {
+	load := func(size bool, resourceVersion string) *oecorev1.Instance {
 		in := validationtest.Load(t, clusterFixture)
 		if !size {
-			in.Spec.Components[common.ComponentEngine] = corev1alpha1.ComponentSpec{}
+			in.Spec.Components[common.ComponentEngine] = oecorev1.ComponentSpec{}
 		}
 		in.ResourceVersion = resourceVersion
 		return in
@@ -496,7 +496,7 @@ func TestValidateStorageSizeRequired(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		in, old *corev1alpha1.Instance
+		in, old *oecorev1.Instance
 		wantErr bool
 	}{
 		{name: "create without a size", in: load(false, ""), wantErr: true},

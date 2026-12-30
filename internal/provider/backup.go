@@ -6,11 +6,12 @@ import (
 	"path"
 	"time"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	s3class "github.com/openeverest/openeverest/v2/backupstorageclasses/s3"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/backupclasses"
+	"github.com/openeverest/provider-percona-xtradb-cluster/internal/openeverestcompat"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -41,7 +42,7 @@ var _ controller.RestoreWatcher = (*PXCProvider)(nil)
 // SyncBackup creates or updates the operator's backup resource, sets a controller
 // reference from the Backup CR to enable owner-based watches, and maps operator
 // status to OpenEverest states.
-func (p *PXCProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1.Backup) (controller.BackupExecutionStatus, error) {
+func (p *PXCProvider) SyncBackup(c *controller.Context, backup *backupv1.Backup) (controller.BackupExecutionStatus, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Syncing backup", "name", backup.Name)
 
@@ -68,7 +69,7 @@ func (p *PXCProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1.B
 	}
 	if err := validateBackupParameters(backupClass, backup.Spec.Parameters); err != nil {
 		return controller.BackupExecutionStatus{
-			State:             backupv1alpha1.BackupStateFailed,
+			State:             backupv1.BackupStateFailed,
 			Message:           fmt.Sprintf("spec.parameters: %v", err),
 			OperatorBackupRef: opRef,
 		}, nil
@@ -91,7 +92,7 @@ func (p *PXCProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1.B
 
 		if !managedByRuntime {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           "Waiting for operator scheduled backup",
 				OperatorBackupRef: opRef,
 			}, nil
@@ -101,7 +102,7 @@ func (p *PXCProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1.B
 		if err := c.Client().Get(c.Context(), client.ObjectKey{Namespace: backup.Namespace, Name: backup.Spec.Origin.InstanceRef.Name}, pxc); err != nil {
 			if apierrors.IsNotFound(err) {
 				return controller.BackupExecutionStatus{
-					State:             backupv1alpha1.BackupStatePending,
+					State:             backupv1.BackupStatePending,
 					Message:           "Waiting for PerconaXtraDBCluster",
 					OperatorBackupRef: opRef,
 				}, nil
@@ -120,7 +121,7 @@ func (p *PXCProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1.B
 		}
 		if _, ok := storages[backup.Spec.StorageRef.Name]; !ok {
 			return controller.BackupExecutionStatus{
-				State:             backupv1alpha1.BackupStatePending,
+				State:             backupv1.BackupStatePending,
 				Message:           fmt.Sprintf("Waiting for storage %q to be registered on PXC cluster", backup.Spec.StorageRef.Name),
 				OperatorBackupRef: opRef,
 			}, nil
@@ -192,19 +193,19 @@ func (p *PXCProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1.B
 
 	switch opBackup.Status.State {
 	case pxcv1.BackupFailed:
-		exec.State = backupv1alpha1.BackupStateFailed
+		exec.State = backupv1.BackupStateFailed
 		if opBackup.Status.Error != "" {
 			exec.Message = opBackup.Status.Error
 		}
 	case pxcv1.BackupSucceeded:
-		exec.State = backupv1alpha1.BackupStateSucceeded
+		exec.State = backupv1.BackupStateSucceeded
 		exec.CompletedAt = opBackup.Status.CompletedAt
 		exec.Message = "Backup completed"
 	case pxcv1.BackupRunning, pxcv1.BackupStarting:
-		exec.State = backupv1alpha1.BackupStateRunning
+		exec.State = backupv1.BackupStateRunning
 		exec.Message = "Backup is running"
 	default:
-		exec.State = backupv1alpha1.BackupStatePending
+		exec.State = backupv1.BackupStatePending
 		exec.Message = "Backup is pending"
 	}
 
@@ -214,7 +215,7 @@ func (p *PXCProvider) SyncBackup(c *controller.Context, backup *backupv1alpha1.B
 // SyncRestore resolves the source Backup CR, creates or updates the operator's
 // restore resource with a controller reference, and maps operator status to
 // OpenEverest states.
-func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1.Restore) (controller.RestoreExecutionStatus, error) {
+func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1.Restore) (controller.RestoreExecutionStatus, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Syncing restore", "name", restore.Name)
 
@@ -247,7 +248,7 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 	}
 	if err := validateRestoreParameters(restoreClass, restore.Spec.Parameters); err != nil {
 		return controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            fmt.Sprintf("spec.parameters: %v", err),
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -311,12 +312,12 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 
 	switch opRestore.Status.State {
 	case pxcv1.RestoreFailed:
-		out.State = backupv1alpha1.RestoreStateFailed
+		out.State = backupv1.RestoreStateFailed
 		if opRestore.Status.Comments != "" {
 			out.Message = opRestore.Status.Comments
 		}
 	case pxcv1.RestoreSucceeded:
-		out.State = backupv1alpha1.RestoreStateSucceeded
+		out.State = backupv1.RestoreStateSucceeded
 		out.CompletedAt = opRestore.Status.CompletedAt
 		out.Message = "Restore completed"
 		// Best-effort: the operator has already restored the data, which is
@@ -331,10 +332,10 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 			l.Error(err, "resync ProxySQL after restore", "restore", opRestore.Name)
 		}
 	case pxcv1.RestoreStarting, pxcv1.RestoreStopCluster, pxcv1.RestoreRestore, pxcv1.RestoreStartCluster, pxcv1.RestorePITR, pxcv1.RestorePrepareCluster:
-		out.State = backupv1alpha1.RestoreStateRunning
+		out.State = backupv1.RestoreStateRunning
 		out.Message = "Restore is running"
 	default:
-		out.State = backupv1alpha1.RestoreStatePending
+		out.State = backupv1.RestoreStatePending
 		out.Message = "Restore is pending"
 	}
 
@@ -347,9 +348,9 @@ func (p *PXCProvider) SyncRestore(c *controller.Context, restore *backupv1alpha1
 // Every Restore is synced again when the provider restarts. One that was refused
 // before anything ran would otherwise run once its source becomes usable, and
 // roll back data written since.
-func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restore) (*controller.RestoreExecutionStatus, error) {
+func finishedRestoreStatus(c *controller.Context, restore *backupv1.Restore) (*controller.RestoreExecutionStatus, error) {
 	switch restore.Status.State {
-	case backupv1alpha1.RestoreStateSucceeded, backupv1alpha1.RestoreStateFailed:
+	case backupv1.RestoreStateSucceeded, backupv1.RestoreStateFailed:
 	default:
 		return nil, nil
 	}
@@ -375,19 +376,19 @@ func finishedRestoreStatus(c *controller.Context, restore *backupv1alpha1.Restor
 // all) and the caller should surface that status verbatim.
 func resolveRestoreSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	opRef *common.TypedObjectRef,
 ) (string, *pxcv1.PXCBackupStatus, *pxcv1.PITR, *controller.RestoreExecutionStatus, error) {
 	switch restore.Spec.DataSource.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		name, backupSource, pending, err := resolveBackupSource(c, restore, opRef)
 		return name, backupSource, nil, pending, err
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		name, pitr, pending, err := resolvePointInTimeSource(c, restore, opRef)
 		return name, nil, pitr, pending, err
 	default:
 		return "", nil, nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            fmt.Sprintf("Unsupported dataSource type %q", restore.Spec.DataSource.Type),
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -401,24 +402,24 @@ func resolveRestoreSource(
 // builds a backupSource that restores straight off its BackupStorage.
 func resolveBackupSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	opRef *common.TypedObjectRef,
 ) (string, *pxcv1.PXCBackupStatus, *controller.RestoreExecutionStatus, error) {
 	ref := restore.Spec.DataSource.Backup
 	if ref == nil || ref.BackupRef.Name == "" {
 		return "", nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "Restore dataSource.backup.backupRef.name is required",
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 
-	sourceBackup := &backupv1alpha1.Backup{}
+	sourceBackup := &backupv1.Backup{}
 	if err := c.Client().Get(c.Context(),
 		client.ObjectKey{Namespace: restore.Namespace, Name: ref.BackupRef.Name}, sourceBackup); err != nil {
 		if apierrors.IsNotFound(err) {
 			return "", nil, &controller.RestoreExecutionStatus{
-				State:              backupv1alpha1.RestoreStatePending,
+				State:              backupv1.RestoreStatePending,
 				Message:            "Waiting for source Backup",
 				OperatorRestoreRef: opRef,
 			}, nil
@@ -426,15 +427,15 @@ func resolveBackupSource(
 		return "", nil, nil, fmt.Errorf("get source Backup %q: %w", ref.BackupRef.Name, err)
 	}
 
-	if sourceBackup.Status.State == backupv1alpha1.BackupStateFailed {
+	if sourceBackup.Status.State == backupv1.BackupStateFailed {
 		return "", nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "Source Backup failed; cannot restore",
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 
-	if sourceBackup.Spec.Origin.Type == backupv1alpha1.BackupOriginTypeExternal {
+	if sourceBackup.Spec.Origin.Type == backupv1.BackupOriginTypeExternal {
 		backupSource, pending, err := resolveExternalBackupSource(c, sourceBackup, opRef)
 		return "", backupSource, pending, err
 	}
@@ -449,13 +450,13 @@ func resolveBackupSource(
 // out) and the storage's own S3 connection settings.
 func resolveExternalBackupSource(
 	c *controller.Context,
-	sourceBackup *backupv1alpha1.Backup,
+	sourceBackup *backupv1.Backup,
 	opRef *common.TypedObjectRef,
 ) (*pxcv1.PXCBackupStatus, *controller.RestoreExecutionStatus, error) {
 	external := sourceBackup.Spec.Origin.External
 	if external == nil || external.Path == "" {
 		return nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "External source Backup is missing origin.external.path",
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -465,7 +466,7 @@ func resolveExternalBackupSource(
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, &controller.RestoreExecutionStatus{
-				State:              backupv1alpha1.RestoreStatePending,
+				State:              backupv1.RestoreStatePending,
 				Message:            fmt.Sprintf("Waiting for BackupStorage %q", sourceBackup.Spec.StorageRef.Name),
 				OperatorRestoreRef: opRef,
 			}, nil
@@ -474,7 +475,7 @@ func resolveExternalBackupSource(
 	}
 	if bs.Spec.Location.ObjectStore == nil {
 		return nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            fmt.Sprintf("BackupStorage %q has no objectStore location", bs.Name),
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -482,16 +483,16 @@ func resolveExternalBackupSource(
 	credRef := bs.Spec.Authentication.CredentialsSecretRef
 	if credRef == nil {
 		return nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            fmt.Sprintf("BackupStorage %q has no credentials secret", bs.Name),
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 
-	s3params, _, err := c.BackupStorageS3(bs)
+	s3params, _, err := openeverestcompat.BackupStorageS3(c, bs)
 	if err != nil {
 		return nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            fmt.Sprintf("backup storage %q cannot be used: %v", bs.Name, err),
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -499,7 +500,7 @@ func resolveExternalBackupSource(
 	tls, err := c.BackupStorageTLS(bs, backupclasses.TLSSupport(backupClassName, s3class.ClassName))
 	if err != nil {
 		return nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            fmt.Sprintf("backup storage %q cannot be used: %v", bs.Name, err),
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -542,22 +543,22 @@ func resolveExternalBackupSource(
 // the stream that completed at or before the target.
 func resolvePointInTimeSource(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	opRef *common.TypedObjectRef,
 ) (string, *pxcv1.PITR, *controller.RestoreExecutionStatus, error) {
 	pitr := restore.Spec.DataSource.PointInTime
 	if pitr == nil {
 		return "", nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "Restore dataSource.pointInTime is required when type is \"PointInTime\"",
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 	// A schema rule already enforces this; repeated for paths that bypass
 	// admission.
-	if pitr.RecoveryTarget == backupv1alpha1.RecoveryTargetDate && pitr.Date == nil {
+	if pitr.RecoveryTarget == backupv1.RecoveryTargetDate && pitr.Date == nil {
 		return "", nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            "Restore dataSource.pointInTime.date is required when recoveryTarget is \"date\"",
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -579,7 +580,7 @@ func resolvePointInTimeSource(
 	}
 	if broken != nil {
 		return "", nil, &controller.RestoreExecutionStatus{
-			State: backupv1alpha1.RestoreStateFailed,
+			State: backupv1.RestoreStateFailed,
 			Message: fmt.Sprintf(
 				"The newest usable backup %q is older than the restore of instance %q at %s; it is no longer a base for point-in-time recovery. Take a new backup, or restore this one without point-in-time recovery",
 				base.Name, sourceInstance, broken.UTC().Format(time.RFC3339)),
@@ -592,7 +593,7 @@ func resolvePointInTimeSource(
 		client.ObjectKey{Namespace: restore.Namespace, Name: base.Name}, opBackup); err != nil {
 		if apierrors.IsNotFound(err) {
 			return "", nil, &controller.RestoreExecutionStatus{
-				State:              backupv1alpha1.RestoreStatePending,
+				State:              backupv1.RestoreStatePending,
 				Message:            "Waiting for operator backup",
 				OperatorRestoreRef: opRef,
 			}, nil
@@ -606,14 +607,14 @@ func resolvePointInTimeSource(
 			message = opBackup.Status.Error
 		}
 		return "", nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStateFailed,
+			State:              backupv1.RestoreStateFailed,
 			Message:            message,
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
 	if opBackup.Status.State != pxcv1.BackupSucceeded {
 		return "", nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStatePending,
+			State:              backupv1.RestoreStatePending,
 			Message:            "Waiting for operator backup to complete",
 			OperatorRestoreRef: opRef,
 		}, nil
@@ -640,26 +641,26 @@ func resolvePointInTimeSource(
 func selectPITRBaseBackup(
 	c *controller.Context,
 	namespace, instanceName, storageName string,
-	pitr *backupv1alpha1.DataSourcePointInTime,
+	pitr *backupv1.DataSourcePointInTime,
 	opRef *common.TypedObjectRef,
-) (*backupv1alpha1.Backup, *controller.RestoreExecutionStatus) {
-	list := &backupv1alpha1.BackupList{}
+) (*backupv1.Backup, *controller.RestoreExecutionStatus) {
+	list := &backupv1.BackupList{}
 	if err := c.Client().List(c.Context(), list,
 		client.InNamespace(namespace),
 		client.MatchingFields{controller.IndexBackupInstanceName: instanceName},
 	); err != nil {
 		return nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStatePending,
+			State:              backupv1.RestoreStatePending,
 			Message:            fmt.Sprintf("Listing backups for instance %q: %v", instanceName, err),
 			OperatorRestoreRef: opRef,
 		}
 	}
 
-	var best *backupv1alpha1.Backup
+	var best *backupv1.Backup
 	for i := range list.Items {
 		b := &list.Items[i]
 		if b.Spec.StorageRef.Name != storageName ||
-			b.Status.State != backupv1alpha1.BackupStateSucceeded ||
+			b.Status.State != backupv1.BackupStateSucceeded ||
 			b.Status.CompletedAt == nil {
 			continue
 		}
@@ -685,14 +686,14 @@ func selectPITRBaseBackup(
 		// instead of ever reporting an outcome.
 		if pitr.Date != nil && pitr.Date.Time.Before(time.Now()) {
 			return nil, &controller.RestoreExecutionStatus{
-				State:              backupv1alpha1.RestoreStateFailed,
+				State:              backupv1.RestoreStateFailed,
 				Message:            msg + "; the target is in the past and no backup can ever complete at or before it",
 				OperatorRestoreRef: opRef,
 			}
 		}
 
 		return nil, &controller.RestoreExecutionStatus{
-			State:              backupv1alpha1.RestoreStatePending,
+			State:              backupv1.RestoreStatePending,
 			Message:            msg,
 			OperatorRestoreRef: opRef,
 		}
@@ -707,9 +708,9 @@ func selectPITRBaseBackup(
 // operatorRestoreStarts.
 func pitrStreamBroken(
 	c *controller.Context,
-	restore *backupv1alpha1.Restore,
+	restore *backupv1.Restore,
 	sourceInstance string,
-	base *backupv1alpha1.Backup,
+	base *backupv1.Backup,
 ) (*metav1.Time, error) {
 	// This runs on every reconcile; once the operator has the restore, neither
 	// that restore nor a later one says anything about its source.
@@ -731,7 +732,7 @@ func pitrStreamBroken(
 // CleanupBackup deletes the operator backup resource. For DeletionPolicy: Retain,
 // remove storage-protection finalizers before deletion to preserve backup data.
 // Return true only when fully deleted, false to requeue.
-func (p *PXCProvider) CleanupBackup(c *controller.Context, backup *backupv1alpha1.Backup) (bool, error) {
+func (p *PXCProvider) CleanupBackup(c *controller.Context, backup *backupv1.Backup) (bool, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up backup", "name", backup.Name)
 
@@ -767,7 +768,7 @@ func (p *PXCProvider) CleanupBackup(c *controller.Context, backup *backupv1alpha
 
 // CleanupRestore deletes the operator restore resource. Return true when fully
 // deleted, false to requeue.
-func (p *PXCProvider) CleanupRestore(c *controller.Context, restore *backupv1alpha1.Restore) (bool, error) {
+func (p *PXCProvider) CleanupRestore(c *controller.Context, restore *backupv1.Restore) (bool, error) {
 	l := log.FromContext(c.Context())
 	l.Info("Cleaning up restore", "name", restore.Name)
 
@@ -815,8 +816,8 @@ func hasActiveRestoreForInstance(c *controller.Context, namespace, instanceName 
 
 // activeRestores returns the Restores for the given instance that have not
 // reached a terminal state.
-func activeRestores(c *controller.Context, namespace, instanceName string) ([]backupv1alpha1.Restore, error) {
-	restoreList := &backupv1alpha1.RestoreList{}
+func activeRestores(c *controller.Context, namespace, instanceName string) ([]backupv1.Restore, error) {
+	restoreList := &backupv1.RestoreList{}
 	if err := c.Client().List(
 		c.Context(),
 		restoreList,
@@ -825,14 +826,14 @@ func activeRestores(c *controller.Context, namespace, instanceName string) ([]ba
 		return nil, fmt.Errorf("list Restore resources for instance %q: %w", instanceName, err)
 	}
 
-	var active []backupv1alpha1.Restore
+	var active []backupv1.Restore
 	for i := range restoreList.Items {
 		r := restoreList.Items[i]
 		if r.Spec.InstanceRef.Name != instanceName || !r.DeletionTimestamp.IsZero() {
 			continue
 		}
 		switch r.Status.State {
-		case backupv1alpha1.RestoreStateSucceeded, backupv1alpha1.RestoreStateFailed:
+		case backupv1.RestoreStateSucceeded, backupv1.RestoreStateFailed:
 			continue
 		default:
 			active = append(active, r)
@@ -846,7 +847,7 @@ func activeRestores(c *controller.Context, namespace, instanceName string) ([]ba
 // Instance it targets, so the Instance's status tracks the restore's lifecycle.
 func enqueueRestoreInstance() func(ctx context.Context, obj client.Object) []reconcile.Request {
 	return func(_ context.Context, obj client.Object) []reconcile.Request {
-		r, ok := obj.(*backupv1alpha1.Restore)
+		r, ok := obj.(*backupv1.Restore)
 		if !ok || r.Spec.InstanceRef.Name == "" {
 			return nil
 		}
@@ -878,7 +879,7 @@ func ptrTo[T any](v T) *T {
 	return &v
 }
 
-func immutableBackupSpecChangeMessage(opBackup *pxcv1.PerconaXtraDBClusterBackup, backup *backupv1alpha1.Backup) string {
+func immutableBackupSpecChangeMessage(opBackup *pxcv1.PerconaXtraDBClusterBackup, backup *backupv1.Backup) string {
 	if backup.Spec.Origin.InstanceRef.Name != opBackup.Spec.PXCCluster {
 		return fmt.Sprintf(
 			"cannot change backup spec.origin.instanceRef.name after creation (requested %q, existing %q)",

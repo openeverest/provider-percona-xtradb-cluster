@@ -114,7 +114,7 @@ spec:
                 done
               done
         - wait:
-            apiVersion: backup.openeverest.io/v1alpha1
+            apiVersion: backup.openeverest.io/v1
             kind: Restore
             for:
               deletion: {}
@@ -134,12 +134,12 @@ spec:
             for:
               deletion: {}
         - wait:
-            apiVersion: backup.openeverest.io/v1alpha1
+            apiVersion: backup.openeverest.io/v1
             kind: Backup
             for:
               deletion: {}
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             for:
               deletion: {}
@@ -151,7 +151,7 @@ spec:
               kubectl -n $NAMESPACE delete backupstorage --all --ignore-not-found=true
               kubectl -n $NAMESPACE delete secret/backup-storage-credentials --ignore-not-found=true
         - wait:
-            apiVersion: backup.openeverest.io/v1alpha1
+            apiVersion: backup.openeverest.io/v1
             kind: BackupStorage
             for:
               deletion: {}

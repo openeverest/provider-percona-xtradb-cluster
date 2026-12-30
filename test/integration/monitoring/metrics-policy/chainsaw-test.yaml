@@ -64,7 +64,7 @@ spec:
               kubectl -n $NAMESPACE delete instance/pxc-metrics-policy pxc.pxc.percona.com/pxc-metrics-policy --wait=false --ignore-not-found && sleep 5
               kubectl -n $NAMESPACE patch pxc.pxc.percona.com/pxc-metrics-policy -p '{"metadata":{"finalizers":null}}' --type merge || true
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: pxc-metrics-policy
             for:

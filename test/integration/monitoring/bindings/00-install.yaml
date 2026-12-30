@@ -1,6 +1,6 @@
 ---
 # The pmm class as the monitoring-pmm chart ships it, under a test-local name.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: pmm-it
@@ -39,7 +39,7 @@ spec:
                 type: string
 ---
 # The prometheus class as the monitoring-prometheus chart ships it.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringClass
 metadata:
   name: prometheus-it
@@ -47,7 +47,7 @@ spec:
   controllerName: test.openeverest.io/provider-percona-xtradb-cluster-it
   extensionManaged:
     requires:
-      metrics: true
+      metrics: {}
   authModes:
     - name: Anonymous
   destinationParametersSchema:
@@ -67,7 +67,7 @@ type: Opaque
 data:
   token: YWJjZGVm
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: pmm-it
@@ -81,7 +81,7 @@ spec:
     credentialsSecretRef:
       name: pmm-it-token
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: prometheus-it
