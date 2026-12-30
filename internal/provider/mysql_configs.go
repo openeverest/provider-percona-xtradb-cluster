@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -199,12 +200,103 @@ const singleNodeSuspectTimeout = "PT5S"
 
 var suspectTimeoutPattern = regexp.MustCompile(`evs\.suspect_timeout=PT[0-9.]+S;?`)
 
+// Galera checks two other periods against evs.suspect_timeout and refuses
+// to start when either is out of range (gcomm/src/evs_proto.cpp, e.g.
+// "parameter 'evs.inactive_check_period' value PT3S is out of range
+// [P,PT2.5S)"): evs.inactive_check_period must be at most half of it, and
+// evs.keepalive_period at most a third. The Small and Large presets, and
+// the configuration of an Instance adopted from v1, set an
+// evs.inactive_check_period of PT3S or PT5S, valid next to their own long
+// timeout but not next to singleNodeSuspectTimeout.
+//
+// singleNodeBoundedPeriod replaces a period that would be out of range.
+// PT1S is within both limits; it is Galera's default evs.keepalive_period,
+// and newer Galera lowers an evs.inactive_check_period above the
+// keepalive period to it anyway. A period left unset takes Galera's
+// default (PT0.5S and PT1S), which is within range, so it stays unset.
+const singleNodeBoundedPeriod = "PT1S"
+
+var (
+	singleNodeMaxInactiveCheckPeriod = mustGaleraPeriod(singleNodeSuspectTimeout) / 2
+	singleNodeMaxKeepalivePeriod     = mustGaleraPeriod(singleNodeSuspectTimeout) / 3
+
+	inactiveCheckPeriodPattern = wsrepOptionPattern("evs.inactive_check_period")
+	keepalivePeriodPattern     = wsrepOptionPattern("evs.keepalive_period")
+)
+
+// wsrepOptionPattern matches the wsrep provider option key and its value in
+// a my.cnf. Submatch 1 is the delimiter before the key, so that
+// evs.keepalive_period does not match inside evs.causal_keepalive_period;
+// submatch 2 is the value.
+func wsrepOptionPattern(key string) *regexp.Regexp {
+	return regexp.MustCompile(`(^|[\s;="'])` + regexp.QuoteMeta(key) + `[ \t]*=[ \t]*([^\s;"']*)[ \t]*;?`)
+}
+
+// galeraPeriodPattern matches the ISO 8601 durations Galera options are
+// usually written in, down to hours. Anything else (days, plain seconds) is
+// not read, and is treated as out of range.
+var galeraPeriodPattern = regexp.MustCompile(`^PT(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+(?:\.[0-9]+)?)S)?$`)
+
+func parseGaleraPeriod(s string) (time.Duration, bool) {
+	m := galeraPeriodPattern.FindStringSubmatch(s)
+	if m == nil || s == "PT" {
+		return 0, false
+	}
+	var d time.Duration
+	if m[1] != "" {
+		h, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		d += time.Duration(h) * time.Hour
+	}
+	if m[2] != "" {
+		mins, err := strconv.ParseInt(m[2], 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		d += time.Duration(mins) * time.Minute
+	}
+	if m[3] != "" {
+		secs, err := strconv.ParseFloat(m[3], 64)
+		if err != nil {
+			return 0, false
+		}
+		d += time.Duration(secs * float64(time.Second))
+	}
+	return d, true
+}
+
+func mustGaleraPeriod(s string) time.Duration {
+	d, ok := parseGaleraPeriod(s)
+	if !ok {
+		panic("invalid Galera period " + s)
+	}
+	return d
+}
+
+// withBoundedPeriod replaces every value of the option pattern matches that
+// is above maxPeriod, or that cannot be read, with singleNodeBoundedPeriod.
+// A value within range is the user's choice and is kept.
+func withBoundedPeriod(cfg string, pattern *regexp.Regexp, key string, maxPeriod time.Duration) string {
+	return pattern.ReplaceAllStringFunc(cfg, func(match string) string {
+		m := pattern.FindStringSubmatch(match)
+		if d, ok := parseGaleraPeriod(m[2]); ok && d <= maxPeriod {
+			return match
+		}
+		return m[1] + key + "=" + singleNodeBoundedPeriod + ";"
+	})
+}
+
 // withSingleNodeSuspectTimeout rewrites (or, if absent, injects) the
-// evs.suspect_timeout wsrep provider option in cfg to singleNodeSuspectTimeout.
+// evs.suspect_timeout wsrep provider option in cfg to singleNodeSuspectTimeout,
+// and brings the periods Galera checks against it back into range.
 // cfg need not come from one of this file's own presets: it may equally be
 // an explicit engine configuration carried by the Instance, including one
 // adopted unchanged from an Everest v1 Instance.
 func withSingleNodeSuspectTimeout(cfg string) string {
+	cfg = withBoundedPeriod(cfg, inactiveCheckPeriodPattern, "evs.inactive_check_period", singleNodeMaxInactiveCheckPeriod)
+	cfg = withBoundedPeriod(cfg, keepalivePeriodPattern, "evs.keepalive_period", singleNodeMaxKeepalivePeriod)
 	if suspectTimeoutPattern.MatchString(cfg) {
 		return suspectTimeoutPattern.ReplaceAllString(cfg, "evs.suspect_timeout="+singleNodeSuspectTimeout+";")
 	}
