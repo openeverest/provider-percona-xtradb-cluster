@@ -160,6 +160,14 @@ spec:
             check:
               ($error == null): true
               (contains($stderr, 'already runs with it')): true
+        # provider-runtime never takes over an object the Instance does not
+        # control: hand the cluster over as the v1 to v2 migration does, by
+        # making the Instance its controller owner.
+        - script:
+            content: |
+              set -e
+              uid=$(kubectl -n $NAMESPACE get instance/test-pxc-bufferpool -o jsonpath='{.metadata.uid}')
+              kubectl -n $NAMESPACE patch pxc.pxc.percona.com/test-pxc-bufferpool --type merge -p "{\"metadata\":{\"ownerReferences\":[{\"apiVersion\":\"core.openeverest.io/v1\",\"kind\":\"Instance\",\"name\":\"test-pxc-bufferpool\",\"uid\":\"$uid\",\"controller\":true,\"blockOwnerDeletion\":true}]}}"
         - assert:
             file: 64-assert.yaml
         - script:
