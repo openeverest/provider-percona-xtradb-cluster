@@ -196,3 +196,68 @@ func TestPITRStreamBroken(t *testing.T) {
 		})
 	}
 }
+
+// TestResolvePointInTimeSourceRestoreType checks that the recovery target
+// reaches the PXC operator in its recoverer's spelling: it fails a restore of
+// type "Date" with "undefined pitr restore type".
+func TestResolvePointInTimeSourceRestoreType(t *testing.T) {
+	t.Parallel()
+
+	completed := time.Date(2026, 12, 21, 13, 0, 0, 0, time.UTC)
+	target := metav1.NewTime(time.Date(2026, 12, 21, 15, 30, 0, 0, time.FixedZone("CET", 3600)))
+	opBackup := &pxcv1.PerconaXtraDBClusterBackup{
+		ObjectMeta: metav1.ObjectMeta{Name: "base", Namespace: "team-a"},
+		Status:     pxcv1.PXCBackupStatus{State: pxcv1.BackupSucceeded},
+	}
+	restore := func(rt backupv1.RecoveryTarget, date *metav1.Time) *backupv1.Restore {
+		return &backupv1.Restore{
+			ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "team-a"},
+			Spec: backupv1.RestoreSpec{
+				InstanceRef: common.ObjectRef{Name: "db"},
+				DataSource: backupv1.DataSource{
+					Type: backupv1.DataSourceTypePointInTime,
+					PointInTime: &backupv1.DataSourcePointInTime{
+						Source:         backupv1.StreamSource{StorageRef: common.ObjectRef{Name: "s1"}},
+						RecoveryTarget: rt,
+						Date:           date,
+					},
+				},
+			},
+		}
+	}
+
+	tests := []struct {
+		name     string
+		target   backupv1.RecoveryTarget
+		date     *metav1.Time
+		wantType string
+		wantDate string
+	}{
+		{name: "Date", target: backupv1.RecoveryTargetDate, date: &target, wantType: "date", wantDate: "2026-12-21 14:30:00"},
+		{name: "Latest", target: backupv1.RecoveryTargetLatest, wantType: "latest"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := pitrTestContext(t, succeededBackup("base", "db", "s1", completed), opBackup.DeepCopy())
+			name, pitr, status, err := resolvePointInTimeSource(c, restore(tt.target, tt.date), nil)
+			require.NoError(t, err)
+			require.Nil(t, status)
+			assert.Equal(t, "base", name)
+			require.NotNil(t, pitr)
+			assert.Equal(t, tt.wantType, pitr.Type)
+			assert.Equal(t, tt.wantDate, pitr.Date)
+		})
+	}
+
+	t.Run("unknown target fails the restore", func(t *testing.T) {
+		t.Parallel()
+		c := pitrTestContext(t, succeededBackup("base", "db", "s1", completed), opBackup.DeepCopy())
+		_, pitr, status, err := resolvePointInTimeSource(c, restore("Earliest", nil), nil)
+		require.NoError(t, err)
+		assert.Nil(t, pitr)
+		require.NotNil(t, status)
+		assert.Equal(t, backupv1.RestoreStateFailed, status.State)
+		assert.Contains(t, status.Message, `"Earliest"`)
+	})
+}

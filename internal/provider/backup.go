@@ -559,7 +559,7 @@ func resolvePointInTimeSource(
 	if pitr.RecoveryTarget == backupv1.RecoveryTargetDate && pitr.Date == nil {
 		return "", nil, &controller.RestoreExecutionStatus{
 			State:              backupv1.RestoreStateFailed,
-			Message:            "Restore dataSource.pointInTime.date is required when recoveryTarget is \"date\"",
+			Message:            "Restore dataSource.pointInTime.date is required when recoveryTarget is \"Date\"",
 			OperatorRestoreRef: opRef,
 		}, nil
 	}
@@ -620,12 +620,20 @@ func resolvePointInTimeSource(
 		}, nil
 	}
 
+	pitrType, ok := pxcPITRType(pitr.RecoveryTarget)
+	if !ok {
+		return "", nil, &controller.RestoreExecutionStatus{
+			State:              backupv1.RestoreStateFailed,
+			Message:            fmt.Sprintf("Restore dataSource.pointInTime.recoveryTarget %q is not supported", pitr.RecoveryTarget),
+			OperatorRestoreRef: opRef,
+		}, nil
+	}
 	out := &pxcv1.PITR{
 		// The binlog stream lives alongside the base backup: both are keyed by
 		// the storage the client named, so the backup's resolved status carries
 		// the right storage configuration.
 		BackupSource: &opBackup.Status,
-		Type:         string(pitr.RecoveryTarget),
+		Type:         pitrType,
 	}
 	if pitr.Date != nil {
 		// PXC parses this as node-local time, so normalise to UTC first.
@@ -633,6 +641,20 @@ func resolvePointInTimeSource(
 	}
 
 	return base.Name, out, nil, nil
+}
+
+// pxcPITRType maps a recovery target to the type the PXC operator's binlog
+// recoverer reads. The two are spelled differently ("Date" and "date"), and
+// the recoverer fails a restore whose type it does not know.
+func pxcPITRType(target backupv1.RecoveryTarget) (string, bool) {
+	switch target {
+	case backupv1.RecoveryTargetDate:
+		return "date", true
+	case backupv1.RecoveryTargetLatest:
+		return "latest", true
+	default:
+		return "", false
+	}
 }
 
 // selectPITRBaseBackup returns the newest Succeeded Backup on the given stream
