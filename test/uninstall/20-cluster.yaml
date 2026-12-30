@@ -1,0 +1,7 @@
+# A cluster written as another operator would, once the provider is gone.
+apiVersion: pxc.percona.com/v1
+kind: PerconaXtraDBCluster
+metadata:
+  name: after-uninstall
+spec:
+  crVersion: 1.20.0
