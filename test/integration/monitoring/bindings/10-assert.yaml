@@ -51,7 +51,7 @@ kind: PerconaXtraDBCluster
 metadata:
   name: pxc-bindings
 spec:
-  secretsName: everest-secrets-pxc-bindings
+  secretsName: pxc-bindings-credentials
   # spec.pmm comes from the binding: server from the destination URL, image
   # from the class, limits from the entry parameters over the size tier.
   pmm:
@@ -80,7 +80,7 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-pxc-bindings
+  name: pxc-bindings-credentials
 data:
   pmmservertoken: YWJjZGVm
 ---

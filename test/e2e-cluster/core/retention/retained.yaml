@@ -11,7 +11,7 @@ metadata:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-pxc-ret
+  name: pxc-ret-credentials
 ---
 apiVersion: v1
 kind: Secret
