@@ -76,13 +76,13 @@ spec:
                 kubectl -n $NAMESPACE patch pxc.pxc.percona.com/$name -p '{"metadata":{"finalizers":null}}' --type merge || true
               done
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-pxc-defaults
             for:
               deletion: {}
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: test-pxc-empty-groups
             for:

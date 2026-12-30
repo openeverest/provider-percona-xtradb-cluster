@@ -17,14 +17,14 @@ package provider
 import (
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	corev1 "k8s.io/api/core/v1"
 )
 
-func service(t corev1.ServiceType) *corev1alpha1.Service {
-	return &corev1alpha1.Service{Type: t}
+func service(t corev1.ServiceType) *oecorev1.Service {
+	return &oecorev1.Service{Type: t}
 }
 
 // TestApplyServiceExpose verifies that engine.Service and proxy.Service are
@@ -53,8 +53,8 @@ func TestApplyServiceExpose(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		engine     *corev1alpha1.Service
-		proxy      *corev1alpha1.Service
+		engine     *oecorev1.Service
+		proxy      *oecorev1.Service
 		wantEngine pxcv1.ServiceExpose
 		wantProxy  pxcv1.ServiceExpose
 	}{
@@ -80,10 +80,10 @@ func TestApplyServiceExpose(t *testing.T) {
 		},
 		{
 			name: "engine LoadBalancer with annotations and source ranges",
-			engine: &corev1alpha1.Service{
+			engine: &oecorev1.Service{
 				Type:                     corev1.ServiceTypeLoadBalancer,
 				Annotations:              map[string]string{"a": "b"},
-				LoadBalancerSourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8"},
+				LoadBalancerSourceRanges: oecorev1.SourceRanges{"10.0.0.0/8"},
 			},
 			wantEngine: pxcv1.ServiceExpose{
 				Type:                     corev1.ServiceTypeLoadBalancer,
@@ -97,14 +97,14 @@ func TestApplyServiceExpose(t *testing.T) {
 		t.Run(tt.name+" (haproxy)", func(t *testing.T) {
 			t.Parallel()
 			pxc := haProxyCluster()
-			applyServiceExpose(pxc, corev1alpha1.ComponentSpec{Service: tt.engine}, corev1alpha1.ComponentSpec{Service: tt.proxy})
+			applyServiceExpose(pxc, oecorev1.ComponentSpec{Service: tt.engine}, oecorev1.ComponentSpec{Service: tt.proxy})
 			assert.Equal(t, tt.wantEngine, pxc.Spec.PXC.Expose)
 			assert.Equal(t, tt.wantProxy, pxc.Spec.HAProxy.ExposePrimary)
 		})
 		t.Run(tt.name+" (proxysql)", func(t *testing.T) {
 			t.Parallel()
 			pxc := proxySQLCluster()
-			applyServiceExpose(pxc, corev1alpha1.ComponentSpec{Service: tt.engine}, corev1alpha1.ComponentSpec{Service: tt.proxy})
+			applyServiceExpose(pxc, oecorev1.ComponentSpec{Service: tt.engine}, oecorev1.ComponentSpec{Service: tt.proxy})
 			assert.Equal(t, tt.wantEngine, pxc.Spec.PXC.Expose)
 			assert.Equal(t, tt.wantProxy, pxc.Spec.ProxySQL.Expose)
 		})
@@ -124,10 +124,10 @@ func TestBuildServiceExposeSourceRanges(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			expose := buildServiceExpose(&corev1alpha1.Service{
+			expose := buildServiceExpose(&oecorev1.Service{
 				Type:                     tt.serviceType,
 				Annotations:              map[string]string{"a": "b"},
-				LoadBalancerSourceRanges: corev1alpha1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
+				LoadBalancerSourceRanges: oecorev1.SourceRanges{"10.0.0.0/8", "192.168.1.100"},
 			})
 			assert.Equal(t, tt.serviceType, expose.Type)
 			assert.Equal(t, map[string]string{"a": "b"}, expose.Annotations)

@@ -9,7 +9,7 @@ status:
 spec:
   (pxc.sidecars[?name == 'mysqld-exporter'] | [0].name): mysqld-exporter
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pxc-exporter-upgrade

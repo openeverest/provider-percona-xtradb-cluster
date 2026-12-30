@@ -1,6 +1,6 @@
 # The pmm server accepts the token again: the entry and its binding are
 # Ready.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pxc-bindings
@@ -11,7 +11,7 @@ status:
         status: "True"
         reason: Ready
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:

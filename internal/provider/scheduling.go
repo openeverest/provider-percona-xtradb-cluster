@@ -17,7 +17,7 @@ package provider
 import (
 	"maps"
 
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"

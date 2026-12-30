@@ -11,7 +11,7 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	s3client "github.com/openeverest/openeverest/backupstorageclasses/v2/s3/client"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 )
@@ -20,7 +20,7 @@ import (
 // reads the credentials and CA bundle the storage references with c, and
 // verifies TLS unless the storage turns verification off. It was
 // controller.NewS3Client.
-func NewS3Client(ctx context.Context, c client.Client, storage *backupv1alpha1.BackupStorage) (*awss3.Client, error) {
+func NewS3Client(ctx context.Context, c client.Client, storage *backupv1.BackupStorage) (*awss3.Client, error) {
 	if storage == nil {
 		return nil, errors.New("nil BackupStorage")
 	}

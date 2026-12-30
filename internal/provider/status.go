@@ -22,8 +22,8 @@ import (
 	"slices"
 	"strings"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
@@ -71,7 +71,7 @@ const (
 // Reasons explaining why clients cannot connect, or why that is unknown.
 const (
 	reasonPaused       = "Paused"
-	reasonRestoring    = corev1alpha1.ConditionRestoring
+	reasonRestoring    = oecorev1.ConditionRestoring
 	reasonNoNodeReady  = "NoNodeReady"
 	reasonNoProxyReady = "NoProxyReady"
 	// reasonReadyNodesNotCounted: the operator counts only the nodes that
@@ -117,13 +117,13 @@ var upstreamErrorReasons = []struct{ fragment, reason string }{
 	{"create ssl with cert manager", reasonTLSCertificatesNotReady},
 	{"create ssl internally", reasonTLSCertificatesNotReady},
 	{"can't get tls certificates", reasonTLSCertificatesNotReady},
-	{"pvc resize failed: " + naming.EventExceededQuota, corev1alpha1.ReasonStorageQuotaExceeded},
-	{"pvc resize failed", corev1alpha1.ReasonStorageResizeFailed},
+	{"pvc resize failed: " + naming.EventExceededQuota, oecorev1.ReasonStorageQuotaExceeded},
+	{"pvc resize failed", oecorev1.ReasonStorageResizeFailed},
 	// A pod the operator waits for during a rolling update cannot start.
-	{"CrashLoopBackOff", corev1alpha1.ReasonCrashLoopBackOff},
-	{"ImagePullBackOff", corev1alpha1.ReasonImagePullBackOff},
-	{"ErrImagePull", corev1alpha1.ReasonImagePullBackOff},
-	{"is not scheduled", corev1alpha1.ReasonUnschedulable},
+	{"CrashLoopBackOff", oecorev1.ReasonCrashLoopBackOff},
+	{"ImagePullBackOff", oecorev1.ReasonImagePullBackOff},
+	{"ErrImagePull", oecorev1.ReasonImagePullBackOff},
+	{"is not scheduled", oecorev1.ReasonUnschedulable},
 }
 
 // pauseCause says who paused the cluster, if anyone did.
@@ -239,7 +239,7 @@ func runningRestore(c *controller.Context) (*restoreInProgress, error) {
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(restores, func(a, b backupv1alpha1.Restore) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(restores, func(a, b backupv1.Restore) int { return strings.Compare(a.Name, b.Name) })
 
 	var seeding *restoreInProgress
 	for i := range restores {
@@ -361,14 +361,14 @@ func observe(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore
 	}
 
 	if restore != nil && !restore.seeding {
-		status = status.WithOperation(corev1alpha1.ConditionRestoring, reasonRestoring, restore.message)
+		status = status.WithOperation(oecorev1.ConditionRestoring, reasonRestoring, restore.message)
 	}
 
 	// The operator marks the object while it grows the volumes of the PXC
 	// nodes, and removes the mark once they all have the requested size.
 	if pxc.PVCResizeInProgress() {
-		status = status.WithOperation(corev1alpha1.ConditionStorageResizing,
-			corev1alpha1.ReasonStorageExpansionTriggered, "Resizing the volumes of the PXC nodes to "+requestedStorage(pxc))
+		status = status.WithOperation(oecorev1.ConditionStorageResizing,
+			oecorev1.ReasonStorageExpansionTriggered, "Resizing the volumes of the PXC nodes to "+requestedStorage(pxc))
 	}
 
 	status.Message = waitingFor(pxc, sets, restore, pause)
@@ -382,7 +382,7 @@ func observe(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet, restore
 		if version := pxc.Status.PXC.Version; version != "" {
 			message += fmt.Sprintf(" (the cluster was running version %s)", version)
 		}
-		status = status.WithOperation(corev1alpha1.ConditionUpgrading, reasonRollingOutImage, message)
+		status = status.WithOperation(oecorev1.ConditionUpgrading, reasonRollingOutImage, message)
 	}
 
 	return status
@@ -498,7 +498,7 @@ func upstreamErrorReason(message string) string {
 			return known.reason
 		}
 	}
-	return corev1alpha1.ReasonEngineError
+	return oecorev1.ReasonEngineError
 }
 
 // waitingFor says what keeps the cluster from running what the Instance asks

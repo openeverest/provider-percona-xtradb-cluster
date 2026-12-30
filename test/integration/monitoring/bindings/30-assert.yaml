@@ -1,6 +1,6 @@
 # The destination is gone: core revokes Accepted and the provider keeps the
 # live rendering and token until the entry is dropped.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
@@ -28,7 +28,7 @@ metadata:
 data:
   pmmservertoken: YWJjZGVm
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pxc-bindings

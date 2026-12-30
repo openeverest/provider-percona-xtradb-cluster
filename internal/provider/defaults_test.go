@@ -17,8 +17,8 @@ package provider
 import (
 	"testing"
 
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -54,37 +54,37 @@ func TestApplyEngineSizing(t *testing.T) {
 	limits8Gi := &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("8Gi")}}
 	tests := []struct {
 		name          string
-		engine        corev1alpha1.ComponentSpec
+		engine        oecorev1.ComponentSpec
 		wantResources corev1.ResourceRequirements
 		wantSize      string
 		wantClass     *string
 	}{
 		{
 			name:     "unset resources mean no requests or limits",
-			engine:   corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{Size: resource.MustParse("25Gi")}},
+			engine:   oecorev1.ComponentSpec{Storage: &oecorev1.Storage{Size: resource.MustParse("25Gi")}},
 			wantSize: "25Gi",
 		},
 		{
 			name: "empty resources are the same as unset",
-			engine: corev1alpha1.ComponentSpec{
+			engine: oecorev1.ComponentSpec{
 				Resources: &corev1.ResourceRequirements{},
-				Storage:   &corev1alpha1.Storage{Size: resource.MustParse("25Gi")},
+				Storage:   &oecorev1.Storage{Size: resource.MustParse("25Gi")},
 			},
 			wantSize: "25Gi",
 		},
 		{
 			name: "set resources are used verbatim",
-			engine: corev1alpha1.ComponentSpec{
+			engine: oecorev1.ComponentSpec{
 				Resources: limits8Gi,
-				Storage:   &corev1alpha1.Storage{Size: resource.MustParse("100Gi")},
+				Storage:   &oecorev1.Storage{Size: resource.MustParse("100Gi")},
 			},
 			wantResources: *limits8Gi,
 			wantSize:      "100Gi",
 		},
 		{
 			name: "the storage class is used",
-			engine: corev1alpha1.ComponentSpec{
-				Storage: &corev1alpha1.Storage{Size: resource.MustParse("25Gi"), StorageClass: &gp3},
+			engine: oecorev1.ComponentSpec{
+				Storage: &oecorev1.Storage{Size: resource.MustParse("25Gi"), StorageClass: &gp3},
 			},
 			wantSize:  "25Gi",
 			wantClass: &gp3,
@@ -93,7 +93,7 @@ func TestApplyEngineSizing(t *testing.T) {
 			// Only a legacy Instance has no size; Sync fills it from the
 			// current volumes (legacyEngineStorage).
 			name:      "no size is left for the legacy path",
-			engine:    corev1alpha1.ComponentSpec{Storage: &corev1alpha1.Storage{StorageClass: &gp3}},
+			engine:    oecorev1.ComponentSpec{Storage: &oecorev1.Storage{StorageClass: &gp3}},
 			wantClass: &gp3,
 		},
 	}
@@ -122,9 +122,9 @@ func TestApplyEngineSizing(t *testing.T) {
 func TestProxyTypeOf(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, common.ProxyTypeHAProxy, proxyTypeOf(corev1alpha1.ComponentSpec{}))
-	assert.Equal(t, common.ProxyTypeHAProxy, proxyTypeOf(corev1alpha1.ComponentSpec{Type: common.ProxyTypeHAProxy}))
-	assert.Equal(t, common.ProxyTypeProxySQL, proxyTypeOf(corev1alpha1.ComponentSpec{Type: common.ProxyTypeProxySQL}))
+	assert.Equal(t, common.ProxyTypeHAProxy, proxyTypeOf(oecorev1.ComponentSpec{}))
+	assert.Equal(t, common.ProxyTypeHAProxy, proxyTypeOf(oecorev1.ComponentSpec{Type: common.ProxyTypeHAProxy}))
+	assert.Equal(t, common.ProxyTypeProxySQL, proxyTypeOf(oecorev1.ComponentSpec{Type: common.ProxyTypeProxySQL}))
 }
 
 func TestProxyResources(t *testing.T) {
@@ -157,7 +157,7 @@ func TestProxyResources(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := proxyResources(corev1alpha1.ComponentSpec{Resources: tt.set})
+			got := proxyResources(oecorev1.ComponentSpec{Resources: tt.set})
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -169,7 +169,7 @@ func TestProxyResources(t *testing.T) {
 func TestUnsizedEngineConfiguration(t *testing.T) {
 	t.Parallel()
 
-	res := engineResources(corev1alpha1.ComponentSpec{})
+	res := engineResources(oecorev1.ComponentSpec{})
 	assert.Equal(t, pxcConfigSizeTiny, defaultConfigurationForEngine(defaultEngineReplicas, &res))
 
 	pmm, err := pmmResources(&res, nil)

@@ -22,7 +22,7 @@ import (
 	"strings"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/yaml"
@@ -142,7 +142,7 @@ func TestChartDefaultPreset(t *testing.T) {
 			require.NoError(t, err, stderr)
 			var names []string
 			for _, doc := range docs {
-				var p corev1alpha1.ClusterInstancePreset
+				var p oecorev1.ClusterInstancePreset
 				require.NoError(t, yaml.Unmarshal([]byte(doc), &p))
 				names = append(names, p.Name)
 			}

@@ -97,6 +97,7 @@ spec:
               type: string
           type: object
       type: haproxy
+  defaultTopology: cluster
   defaultVersion: 8.4.8
   monitoring:
     componentTypes:

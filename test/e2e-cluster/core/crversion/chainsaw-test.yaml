@@ -164,7 +164,7 @@ spec:
               kubectl delete instance/pxc-crversion -n $NAMESPACE --ignore-not-found --wait=false && sleep 5
               kubectl -n $NAMESPACE patch pxc.pxc.percona.com/pxc-crversion -p '{"metadata":{"finalizers":null}}' --type merge || true
         - wait:
-            apiVersion: core.openeverest.io/v1alpha1
+            apiVersion: core.openeverest.io/v1
             kind: Instance
             name: pxc-crversion
             for:

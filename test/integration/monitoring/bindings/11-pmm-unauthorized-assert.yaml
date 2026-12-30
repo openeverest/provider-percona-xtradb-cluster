@@ -1,7 +1,7 @@
 # The pmm server rejects the token. The entry stays Configured, since the
 # configuration was handed to pmm-client, but it is not Ready, and neither
 # is the Instance's monitoring. The binding says the same.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pxc-bindings
@@ -18,7 +18,7 @@ status:
     status: "False"
     reason: MonitoringNotReady
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:

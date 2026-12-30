@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -37,7 +37,7 @@ const topologyFile = "../../definition/topologies/cluster/topology.yaml"
 type topologySource struct {
 	Config struct {
 		Components map[string]struct {
-			Defaults corev1alpha1.ComponentSpec `json:"defaults"`
+			Defaults oecorev1.ComponentSpec `json:"defaults"`
 		} `json:"components"`
 	} `json:"config"`
 	UI map[string]any `json:"ui"`
@@ -56,15 +56,15 @@ func loadTopologySource(t *testing.T) topologySource {
 const chartValues = "../../charts/provider-percona-xtradb-cluster/values.yaml"
 
 type chartPreset struct {
-	Name    string                                 `json:"name"`
-	Enabled bool                                   `json:"enabled"`
-	Default bool                                   `json:"default"`
-	Spec    corev1alpha1.ClusterInstancePresetSpec `json:"spec"`
+	Name    string                             `json:"name"`
+	Enabled bool                               `json:"enabled"`
+	Default bool                               `json:"default"`
+	Spec    oecorev1.ClusterInstancePresetSpec `json:"spec"`
 }
 
 // defaultPreset returns the enabled preset the chart's values mark default
 // for the cluster topology, checking that there is exactly one.
-func defaultPreset(t *testing.T) corev1alpha1.ClusterInstancePresetSpec {
+func defaultPreset(t *testing.T) oecorev1.ClusterInstancePresetSpec {
 	t.Helper()
 	raw, err := os.ReadFile(chartValues)
 	require.NoError(t, err)
@@ -73,7 +73,7 @@ func defaultPreset(t *testing.T) corev1alpha1.ClusterInstancePresetSpec {
 	}
 	require.NoError(t, yaml.Unmarshal(raw, &values))
 
-	var found []corev1alpha1.ClusterInstancePresetSpec
+	var found []oecorev1.ClusterInstancePresetSpec
 	for _, p := range values.Presets {
 		if !p.Enabled || !p.Default {
 			continue
@@ -104,7 +104,7 @@ func shapeDefaults() map[string]string {
 
 // presetValues returns, by Instance path, the capacity and shape the default
 // preset writes into a new Instance.
-func presetValues(t *testing.T, preset corev1alpha1.ClusterInstancePresetSpec) map[string]string {
+func presetValues(t *testing.T, preset oecorev1.ClusterInstancePresetSpec) map[string]string {
 	t.Helper()
 	engine := preset.Components[common.ComponentEngine]
 	proxy := preset.Components[common.ComponentProxy]

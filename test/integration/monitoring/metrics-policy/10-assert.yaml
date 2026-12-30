@@ -12,7 +12,7 @@ spec:
             containerPort: 9104
 ---
 # The CRD keeps the policy rather than pruning it.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pxc-metrics-policy

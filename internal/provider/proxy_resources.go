@@ -17,7 +17,7 @@ package provider
 import (
 	"fmt"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -37,7 +37,7 @@ import (
 // this provider (which always used one) and v1 clusters this provider
 // adopted whose PerconaXtraDBCluster the provider's field manager does not
 // own spec.proxysql.volumeSpec on.
-func proxySQLVolumeSpec(c *controller.Context, proxy corev1alpha1.ComponentSpec, engineStorage *corev1alpha1.Storage) (*pxcv1.VolumeSpec, error) {
+func proxySQLVolumeSpec(c *controller.Context, proxy oecorev1.ComponentSpec, engineStorage *oecorev1.Storage) (*pxcv1.VolumeSpec, error) {
 	current := &pxcv1.PerconaXtraDBCluster{}
 	err := c.Get(current, c.Name())
 	if err != nil && !apierrors.IsNotFound(err) {
@@ -70,7 +70,7 @@ func proxySQLVolumeSpec(c *controller.Context, proxy corev1alpha1.ComponentSpec,
 // ProxySQL from the Instance's requested storage, any existing claim (whose
 // size and storage class can't shrink or change), and the engine's storage
 // class as a fallback for an unset proxy storage class.
-func buildProxySQLPVC(storage *corev1alpha1.Storage, existing *corev1.PersistentVolumeClaimSpec, engineStorageClass *string) *corev1.PersistentVolumeClaimSpec {
+func buildProxySQLPVC(storage *oecorev1.Storage, existing *corev1.PersistentVolumeClaimSpec, engineStorageClass *string) *corev1.PersistentVolumeClaimSpec {
 	pvc := &corev1.PersistentVolumeClaimSpec{}
 	if existing != nil {
 		pvc = existing.DeepCopy()

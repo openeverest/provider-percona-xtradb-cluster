@@ -38,7 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition"
@@ -75,7 +75,7 @@ var certificateGVK = schema.GroupVersionKind{Group: certManagerGroup, Version: "
 var certificateSecretKeys = []string{"tls.crt", "tls.key", caKey}
 
 // tlsParameters returns the cluster's TLS parameters with defaults applied.
-func tlsParameters(instance *corev1alpha1.Instance) (definition.TLSParameters, error) {
+func tlsParameters(instance *oecorev1.Instance) (definition.TLSParameters, error) {
 	params := definition.Parameters{}
 	if raw := instance.Spec.Parameters; raw != nil && len(raw.Raw) > 0 {
 		if err := json.Unmarshal(raw.Raw, &params); err != nil {

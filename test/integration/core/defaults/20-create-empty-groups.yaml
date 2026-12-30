@@ -1,7 +1,7 @@
 # resources: {} is the same as unset, no requests or limits; and
 # schedulingPolicy: {} means no affinity and no spread constraints, where
 # unset gets the provider's placement.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-pxc-empty-groups

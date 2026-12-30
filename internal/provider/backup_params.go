@@ -17,9 +17,9 @@ package provider
 import (
 	"bytes"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -56,7 +56,7 @@ func normalizeRawParameters(raw *runtime.RawExtension) *runtime.RawExtension {
 // or InstanceBackupSchedule.parameters) against bc's parametersSchema
 // (PxcBackupConfig, which currently declares no fields). A nil class (none
 // resolved) rejects any non-empty payload, the same as an undeclared schema.
-func validateBackupParameters(bc *backupv1alpha1.BackupClass, raw *runtime.RawExtension) error {
+func validateBackupParameters(bc *backupv1.BackupClass, raw *runtime.RawExtension) error {
 	var schema apicommon.ParametersSchema
 	if bc != nil {
 		schema = bc.Spec.ParametersSchema
@@ -66,7 +66,7 @@ func validateBackupParameters(bc *backupv1alpha1.BackupClass, raw *runtime.RawEx
 
 // validateRestoreParameters is the Restore.spec.parameters counterpart,
 // checked against bc's restoreParametersSchema (PxcRestoreConfig).
-func validateRestoreParameters(bc *backupv1alpha1.BackupClass, raw *runtime.RawExtension) error {
+func validateRestoreParameters(bc *backupv1.BackupClass, raw *runtime.RawExtension) error {
 	var schema apicommon.ParametersSchema
 	if bc != nil {
 		schema = bc.Spec.RestoreParametersSchema
@@ -79,7 +79,7 @@ func validateRestoreParameters(bc *backupv1alpha1.BackupClass, raw *runtime.RawE
 // PXCScheduledBackupSchedule entry key (see applyBackupSettings in
 // backup_mirror.go). This needs no BackupClass, so it runs from Validate
 // (admission, no Context) rather than ValidateReferences.
-func validateBackupScheduleNames(backup *corev1alpha1.InstanceBackupSpec) field.ErrorList {
+func validateBackupScheduleNames(backup *oecorev1.InstanceBackupSpec) field.ErrorList {
 	if backup == nil {
 		return nil
 	}

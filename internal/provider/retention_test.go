@@ -18,9 +18,9 @@ import (
 	"context"
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
@@ -39,19 +39,19 @@ func retentionContext(t *testing.T, policy string, objs ...client.Object) (*cont
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{
-		corev1.AddToScheme, corev1alpha1.AddToScheme, backupv1alpha1.AddToScheme, pxcv1.SchemeBuilder.AddToScheme,
+		corev1.AddToScheme, oecorev1.AddToScheme, backupv1.AddToScheme, pxcv1.SchemeBuilder.AddToScheme,
 	} {
 		require.NoError(t, add(scheme))
 	}
 
-	engine := corev1alpha1.ComponentSpec{}
+	engine := oecorev1.ComponentSpec{}
 	if policy != "" {
 		engine.Parameters = &runtime.RawExtension{Raw: []byte(`{"storageReclaimPolicy":"` + policy + `"}`)}
 	}
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns"},
-		Spec: corev1alpha1.InstanceSpec{
-			Components: map[string]corev1alpha1.ComponentSpec{common.ComponentEngine: engine},
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{common.ComponentEngine: engine},
 		},
 	}
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
@@ -115,10 +115,10 @@ func TestRetainLeavesAnotherInstancesDeletionAlone(t *testing.T) {
 }
 
 func TestSyncAppliesPolicyDuringRestore(t *testing.T) {
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "restore", Namespace: "ns"},
-		Spec:       backupv1alpha1.RestoreSpec{InstanceRef: apicommon.ObjectRef{Name: "db"}},
-		Status:     backupv1alpha1.RestoreStatus{State: backupv1alpha1.RestoreStateRunning},
+		Spec:       backupv1.RestoreSpec{InstanceRef: apicommon.ObjectRef{Name: "db"}},
+		Status:     backupv1.RestoreStatus{State: backupv1.RestoreStateRunning},
 	}
 	c, cl := retentionContext(t, "Retain", existingCluster(naming.FinalizerDeletePxcPvc), restore)
 
@@ -151,7 +151,7 @@ func TestCheckRetainedCredentials(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, _ := retentionContext(t, "Retain", append(tt.objs, target.DeepCopy())...)
-			c.Instance().Spec.DataSource = &backupv1alpha1.DataSource{Type: backupv1alpha1.DataSourceTypeBackup}
+			c.Instance().Spec.DataSource = &backupv1.DataSource{Type: backupv1.DataSourceTypeBackup}
 			c.Instance().Spec.UserSecretRef = &apicommon.SecretRef{Name: "source"}
 
 			err := ensureDataSourceCredentials(c, target.Name)

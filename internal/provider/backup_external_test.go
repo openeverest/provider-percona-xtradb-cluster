@@ -17,8 +17,8 @@ package provider
 import (
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,29 +29,29 @@ import (
 // externalBackup returns an External-origin Backup CR on storage, whose
 // xtrabackup repo-relative path is encoded in path (as ImportBackups lays it
 // out).
-func externalBackup(name, storage, path string) *backupv1alpha1.Backup {
-	return &backupv1alpha1.Backup{
+func externalBackup(name, storage, path string) *backupv1.Backup {
+	return &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: bsTestNamespace},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:     backupv1alpha1.BackupOriginTypeExternal,
-				External: &backupv1alpha1.BackupOriginExternal{Path: path},
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:     backupv1.BackupOriginTypeExternal,
+				External: &backupv1.BackupOriginExternal{Path: path},
 			},
 			ClassRef:       apicommon.ObjectRef{Name: "pxc"},
 			StorageRef:     apicommon.ObjectRef{Name: storage},
-			DeletionPolicy: backupv1alpha1.BackupDeletionPolicyRetain,
+			DeletionPolicy: backupv1.BackupDeletionPolicyRetain,
 		},
 	}
 }
 
-func mkRestore(instanceName, backupName string) *backupv1alpha1.Restore {
-	return &backupv1alpha1.Restore{
+func mkRestore(instanceName, backupName string) *backupv1.Restore {
+	return &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: bsTestNamespace},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: apicommon.ObjectRef{Name: instanceName},
-			DataSource: backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: backupName}},
+			DataSource: backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: backupName}},
 			},
 		},
 	}
@@ -123,10 +123,10 @@ func TestResolveExternalBackupSource(t *testing.T) {
 	t.Run("missing origin.external.path fails", func(t *testing.T) {
 		t.Parallel()
 
-		backup := &backupv1alpha1.Backup{
+		backup := &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "ext1", Namespace: bsTestNamespace},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeExternal},
+			Spec: backupv1.BackupSpec{
+				Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeExternal},
 				StorageRef: apicommon.ObjectRef{Name: "main"},
 			},
 		}
@@ -137,7 +137,7 @@ func TestResolveExternalBackupSource(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, status)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, pending.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, pending.State)
 	})
 
 	t.Run("missing BackupStorage waits", func(t *testing.T) {
@@ -151,7 +151,7 @@ func TestResolveExternalBackupSource(t *testing.T) {
 		require.NoError(t, err)
 		require.Nil(t, status)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStatePending, pending.State)
+		assert.Equal(t, backupv1.RestoreStatePending, pending.State)
 	})
 }
 
@@ -178,7 +178,7 @@ func TestResolveBackupSource_External(t *testing.T) {
 		t.Parallel()
 
 		backup := externalBackup("ext1", "main", "mycluster/uid/backup-full")
-		backup.Status.State = backupv1alpha1.BackupStateFailed
+		backup.Status.State = backupv1.BackupStateFailed
 		objs := append(bsSecrets(), bsStorage("main", true, bsTestS3, nil), backup)
 		c := backupContext(t, nil, interceptor.Funcs{}, objs...)
 
@@ -186,17 +186,17 @@ func TestResolveBackupSource_External(t *testing.T) {
 
 		require.NoError(t, err)
 		require.NotNil(t, pending)
-		assert.Equal(t, backupv1alpha1.RestoreStateFailed, pending.State)
+		assert.Equal(t, backupv1.RestoreStateFailed, pending.State)
 	})
 
 	t.Run("an Instance-origin source Backup still resolves by name", func(t *testing.T) {
 		t.Parallel()
 
-		backup := &backupv1alpha1.Backup{
+		backup := &backupv1.Backup{
 			ObjectMeta: metav1.ObjectMeta{Name: "inst1", Namespace: bsTestNamespace},
-			Spec: backupv1alpha1.BackupSpec{
-				Origin: backupv1alpha1.BackupOrigin{
-					Type:        backupv1alpha1.BackupOriginTypeInstance,
+			Spec: backupv1.BackupSpec{
+				Origin: backupv1.BackupOrigin{
+					Type:        backupv1.BackupOriginTypeInstance,
 					InstanceRef: &apicommon.ObjectRef{Name: bsTestInstance},
 				},
 				StorageRef: apicommon.ObjectRef{Name: "main"},

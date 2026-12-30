@@ -27,7 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/openeverestcompat"
@@ -73,8 +73,8 @@ type s3Object struct {
 // wrote the same xtrabackup layout into the storage.
 func (p *PXCProvider) ImportBackups(
 	ctx context.Context,
-	imp *backupv1alpha1.BackupImport,
-	storage *backupv1alpha1.BackupStorage,
+	imp *backupv1.BackupImport,
+	storage *backupv1.BackupStorage,
 ) (controller.BackupImportExecutionStatus, error) {
 	l := log.FromContext(ctx).WithValues("backupImport", imp.Name, "storage", storage.Name)
 
@@ -100,7 +100,7 @@ func (p *PXCProvider) ImportBackups(
 	l.Info("discovered xtrabackup backups", "count", len(backups))
 	return controller.BackupImportExecutionStatus{
 		Backups: backups,
-		State:   backupv1alpha1.BackupImportStateSucceeded,
+		State:   backupv1.BackupImportStateSucceeded,
 	}, nil
 }
 
@@ -132,7 +132,7 @@ func listAllObjects(ctx context.Context, s3c *s3.Client, bucket, prefix string) 
 // discoverXtrabackupBackups finds every xtrabackup backup among objects
 // (storage-prefix-relative keys) and builds the corresponding External
 // Backup CRs, sorted by name for a deterministic result.
-func discoverXtrabackupBackups(imp *backupv1alpha1.BackupImport, objects []s3Object) []*backupv1alpha1.Backup {
+func discoverXtrabackupBackups(imp *backupv1.BackupImport, objects []s3Object) []*backupv1.Backup {
 	md5LastModified := map[string]time.Time{}
 	hasSSTInfo := map[string]bool{}
 
@@ -160,7 +160,7 @@ func discoverXtrabackupBackups(imp *backupv1alpha1.BackupImport, objects []s3Obj
 
 	startedAt := earliestDataObjectTime(objects, names)
 
-	backups := make([]*backupv1alpha1.Backup, 0, len(names))
+	backups := make([]*backupv1.Backup, 0, len(names))
 	for _, name := range names {
 		completedAt := md5LastModified[name]
 		started := completedAt
@@ -198,32 +198,32 @@ func earliestDataObjectTime(objects []s3Object, names []string) map[string]time.
 // buildImportedBackup builds the External Backup CR for the xtrabackup
 // backup at path name, carrying the import's classRef/storageRef and a
 // deterministic name so re-running discovery never duplicates.
-func buildImportedBackup(imp *backupv1alpha1.BackupImport, name string, startedAt, completedAt time.Time) *backupv1alpha1.Backup {
+func buildImportedBackup(imp *backupv1.BackupImport, name string, startedAt, completedAt time.Time) *backupv1.Backup {
 	backupType := "full"
 	if strings.HasSuffix(name, "-incr") {
 		backupType = "incremental"
 	}
 
-	return &backupv1alpha1.Backup{
+	return &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      importBackupName(imp.Spec.StorageRef.Name, name),
 			Namespace: imp.Namespace,
 		},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type: backupv1alpha1.BackupOriginTypeExternal,
-				External: &backupv1alpha1.BackupOriginExternal{
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type: backupv1.BackupOriginTypeExternal,
+				External: &backupv1.BackupOriginExternal{
 					Path:        name,
 					StartedAt:   metav1.NewTime(startedAt),
 					CompletedAt: metav1.NewTime(completedAt),
-					SourceMetadata: &backupv1alpha1.BackupSourceMetadata{
+					SourceMetadata: &backupv1.BackupSourceMetadata{
 						BackupType: backupType,
 					},
 				},
 			},
 			ClassRef:       imp.Spec.ClassRef,
 			StorageRef:     imp.Spec.StorageRef,
-			DeletionPolicy: backupv1alpha1.BackupDeletionPolicyRetain,
+			DeletionPolicy: backupv1.BackupDeletionPolicyRetain,
 		},
 	}
 }

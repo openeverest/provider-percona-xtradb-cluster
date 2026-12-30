@@ -19,9 +19,9 @@ import (
 	"fmt"
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
@@ -160,12 +160,12 @@ func TestSyncRestoreReportsSucceededEvenWhenProxySQLResyncIsForbidden(t *testing
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pxc-prod", Namespace: "everest"},
 	}
 	pxc := &pxcv1.PerconaXtraDBCluster{
@@ -193,22 +193,22 @@ func TestSyncRestoreReportsSucceededEvenWhenProxySQLResyncIsForbidden(t *testing
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Name: "proxydata-pxc-prod-proxysql-0", Namespace: "everest"},
 	}
-	sourceBackup := &backupv1alpha1.Backup{
+	sourceBackup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
-		Spec:       backupv1alpha1.BackupSpec{Origin: backupv1alpha1.BackupOrigin{InstanceRef: &apicommon.ObjectRef{Name: "pxc-prod"}}},
+		Spec:       backupv1.BackupSpec{Origin: backupv1.BackupOrigin{InstanceRef: &apicommon.ObjectRef{Name: "pxc-prod"}}},
 	}
 	opRestore := &pxcv1.PerconaXtraDBClusterRestore{
 		ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
 		Spec:       pxcv1.PerconaXtraDBClusterRestoreSpec{PXCCluster: "pxc-prod", BackupName: "b1"},
 		Status:     pxcv1.PerconaXtraDBClusterRestoreStatus{State: pxcv1.RestoreSucceeded},
 	}
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: apicommon.ObjectRef{Name: "pxc-prod"},
-			DataSource: backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
+			DataSource: backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
 			},
 		},
 	}
@@ -236,7 +236,7 @@ func TestSyncRestoreReportsSucceededEvenWhenProxySQLResyncIsForbidden(t *testing
 	status, err := (&PXCProvider{}).SyncRestore(c, restore)
 
 	require.NoError(t, err, "a forbidden resync must not block reporting the restore's outcome")
-	assert.Equal(t, backupv1alpha1.RestoreStateSucceeded, status.State)
+	assert.Equal(t, backupv1.RestoreStateSucceeded, status.State)
 
 	// The resync could not complete, so it must not have marked itself done:
 	// the next reconcile of this Restore gets to retry it.

@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
 	"github.com/stretchr/testify/require"
@@ -19,13 +19,13 @@ func TestMirrorScheduledBackupByLabels(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-qaf", Namespace: "my-special-place"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: common.ObjectRef{Name: "percona-xtradb-cluster"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				ClassRef: common.ObjectRef{Name: "pxc"},
 			},
 		},
@@ -54,7 +54,7 @@ func TestMirrorScheduledBackupByLabels(t *testing.T) {
 	require.NotNil(t, mirror)
 	require.Equal(t, "nightly", mirror.Spec.ScheduleName)
 	require.Equal(t, "bs-msp-1", mirror.Spec.StorageRef.Name)
-	require.Equal(t, backupv1alpha1.BackupOriginTypeInstance, mirror.Spec.Origin.Type)
+	require.Equal(t, backupv1.BackupOriginTypeInstance, mirror.Spec.Origin.Type)
 	require.NotNil(t, mirror.Spec.Origin.InstanceRef)
 	require.Equal(t, "inst-qaf", mirror.Spec.Origin.InstanceRef.Name)
 	require.Nil(t, mirror.Spec.Origin.External)
@@ -70,13 +70,13 @@ func TestMirrorSkipsOnDemandBackup(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-qaf", Namespace: "my-special-place"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: common.ObjectRef{Name: "percona-xtradb-cluster"},
-			Backup: &corev1alpha1.InstanceBackupSpec{
+			Backup: &oecorev1.InstanceBackupSpec{
 				ClassRef: common.ObjectRef{Name: "pxc"},
 			},
 		},
@@ -100,13 +100,13 @@ func TestMirrorUsesSchedulerNameWhenProvided(t *testing.T) {
 	t.Parallel()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "inst-qaf", Namespace: "my-special-place"},
-		Spec: corev1alpha1.InstanceSpec{
+		Spec: oecorev1.InstanceSpec{
 			ProviderRef: common.ObjectRef{Name: "percona-xtradb-cluster"},
-			Backup:      &corev1alpha1.InstanceBackupSpec{ClassRef: common.ObjectRef{Name: "pxc"}},
+			Backup:      &oecorev1.InstanceBackupSpec{ClassRef: common.ObjectRef{Name: "pxc"}},
 		},
 	}
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(instance).Build()
@@ -173,7 +173,7 @@ func TestBuildPXCRetention(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		retention *corev1alpha1.BackupScheduleRetention
+		retention *oecorev1.BackupScheduleRetention
 		want      *pxcv1.PXCScheduledBackupRetention
 		wantErr   string
 	}{
@@ -182,8 +182,8 @@ func TestBuildPXCRetention(t *testing.T) {
 		},
 		{
 			name: "count retention maps to the operator's count retention",
-			retention: &corev1alpha1.BackupScheduleRetention{
-				Type:  corev1alpha1.BackupScheduleRetentionTypeCount,
+			retention: &oecorev1.BackupScheduleRetention{
+				Type:  oecorev1.BackupScheduleRetentionTypeCount,
 				Count: ptrTo(int32(7)),
 			},
 			want: &pxcv1.PXCScheduledBackupRetention{
@@ -194,8 +194,8 @@ func TestBuildPXCRetention(t *testing.T) {
 		},
 		{
 			name: "time retention is rejected",
-			retention: &corev1alpha1.BackupScheduleRetention{
-				Type:     corev1alpha1.BackupScheduleRetentionTypeTime,
+			retention: &oecorev1.BackupScheduleRetention{
+				Type:     oecorev1.BackupScheduleRetentionTypeTime,
 				Duration: "30d",
 			},
 			wantErr: `schedule "daily": Time retention is not supported by PXC, use Count`,
@@ -206,7 +206,7 @@ func TestBuildPXCRetention(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := buildPXCRetention(corev1alpha1.InstanceBackupSchedule{
+			got, err := buildPXCRetention(oecorev1.InstanceBackupSchedule{
 				Name:      "daily",
 				Enabled:   true,
 				Cron:      "0 2 * * *",

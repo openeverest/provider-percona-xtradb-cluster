@@ -15,7 +15,7 @@
 package provider
 
 import (
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
@@ -68,7 +68,7 @@ const (
 
 // engineResources returns the Instance's resources for the engine component:
 // none when it sets none.
-func engineResources(engine corev1alpha1.ComponentSpec) corev1.ResourceRequirements {
+func engineResources(engine oecorev1.ComponentSpec) corev1.ResourceRequirements {
 	if engine.Resources != nil {
 		return *engine.Resources
 	}
@@ -77,7 +77,7 @@ func engineResources(engine corev1alpha1.ComponentSpec) corev1.ResourceRequireme
 
 // proxyTypeOf returns the proxy type the Instance asks for, the provider's
 // default when it does not say.
-func proxyTypeOf(proxy corev1alpha1.ComponentSpec) string {
+func proxyTypeOf(proxy oecorev1.ComponentSpec) string {
 	if proxy.Type != "" {
 		return proxy.Type
 	}
@@ -86,7 +86,7 @@ func proxyTypeOf(proxy corev1alpha1.ComponentSpec) string {
 
 // proxyResources returns the Instance's resources for the proxy component:
 // none when it sets none.
-func proxyResources(proxy corev1alpha1.ComponentSpec) corev1.ResourceRequirements {
+func proxyResources(proxy oecorev1.ComponentSpec) corev1.ResourceRequirements {
 	if proxy.Resources != nil {
 		return *proxy.Resources
 	}

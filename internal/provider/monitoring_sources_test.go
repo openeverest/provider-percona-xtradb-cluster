@@ -22,9 +22,9 @@ import (
 	"slices"
 	"testing"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/api/v2/monitoring/v1alpha1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
@@ -49,15 +49,15 @@ const (
 	monTestPMMImage    = "percona/pmm-client:3.8.0"
 )
 
-var monTestProviderSpec = corev1alpha1.ProviderSpec{
-	ComponentTypes: map[string]corev1alpha1.ComponentType{
+var monTestProviderSpec = oecorev1.ProviderSpec{
+	ComponentTypes: map[string]oecorev1.ComponentType{
 		common.ComponentTypeMySQLDExporter: {
 			DefaultVersion: "0.20.0",
-			Versions:       []corev1alpha1.ComponentVersion{{Version: "0.20.0", Image: "prom/mysqld-exporter:v0.20.0"}},
+			Versions:       []oecorev1.ComponentVersion{{Version: "0.20.0", Image: "prom/mysqld-exporter:v0.20.0"}},
 		},
 	},
-	Monitoring: &corev1alpha1.ProviderMonitoring{
-		Integrations: map[string]corev1alpha1.MonitoringIntegration{pmmIntegration: {
+	Monitoring: &oecorev1.ProviderMonitoring{
+		Integrations: map[string]oecorev1.MonitoringIntegration{pmmIntegration: {
 			AgentVersions: ">=3.0.0 <4.0.0",
 			AuthModes:     []string{"ServiceAccountToken"},
 		}},
@@ -67,26 +67,26 @@ var monTestProviderSpec = corev1alpha1.ProviderSpec{
 // monitoringContext returns the context of an Instance listing entries in
 // spec.monitoring; objs are what the cluster holds besides the Instance and
 // its Provider.
-func monitoringContext(t *testing.T, entries []corev1alpha1.InstanceMonitoringDestination, objs ...client.Object) *controller.Context {
+func monitoringContext(t *testing.T, entries []oecorev1.InstanceMonitoringDestination, objs ...client.Object) *controller.Context {
 	t.Helper()
 	return monitoringContextIntercepted(t, entries, interceptor.Funcs{}, objs...)
 }
 
 // monitoringContextIntercepted is monitoringContext with a client whose calls
 // go through funcs.
-func monitoringContextIntercepted(t *testing.T, entries []corev1alpha1.InstanceMonitoringDestination, funcs interceptor.Funcs, objs ...client.Object) *controller.Context {
+func monitoringContextIntercepted(t *testing.T, entries []oecorev1.InstanceMonitoringDestination, funcs interceptor.Funcs, objs ...client.Object) *controller.Context {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, monitoringv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, monitoringv1.AddToScheme(scheme))
 	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: monTestInstance, Namespace: monTestNamespace, UID: "instance-uid"},
-		Spec: corev1alpha1.InstanceSpec{
-			Components: map[string]corev1alpha1.ComponentSpec{
+		Spec: oecorev1.InstanceSpec{
+			Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {Resources: &corev1.ResourceRequirements{
 					Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")},
 				}},
@@ -94,9 +94,9 @@ func monitoringContextIntercepted(t *testing.T, entries []corev1alpha1.InstanceM
 		},
 	}
 	if entries != nil {
-		in.Spec.Monitoring = &corev1alpha1.InstanceMonitoringSpec{Destinations: entries}
+		in.Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{Destinations: entries}
 	}
-	provider := &corev1alpha1.Provider{
+	provider := &oecorev1.Provider{
 		ObjectMeta: metav1.ObjectMeta{Name: "percona-xtradb-cluster"},
 		Spec:       monTestProviderSpec,
 	}
@@ -104,10 +104,10 @@ func monitoringContextIntercepted(t *testing.T, entries []corev1alpha1.InstanceM
 	return controller.NewContext(context.Background(), cl, in, provider.Name)
 }
 
-func monEntry(name, destination string) corev1alpha1.InstanceMonitoringDestination {
-	return corev1alpha1.InstanceMonitoringDestination{
+func monEntry(name, destination string) oecorev1.InstanceMonitoringDestination {
+	return oecorev1.InstanceMonitoringDestination{
 		Name:           name,
-		DestinationRef: commonv1alpha1.MonitoringDestinationRef{Name: destination},
+		DestinationRef: commonv1.MonitoringDestinationRef{Name: destination},
 	}
 }
 
@@ -117,28 +117,28 @@ func monBindingName(entry string) string {
 
 // monBinding is the binding core materialises for an entry, Accepted for its
 // generation when accepted is set.
-func monBinding(entry, destination, class string, mode corev1alpha1.MonitoringExecutionMode, accepted bool, parameters string) *monitoringv1alpha1.MonitoringBinding {
-	b := &monitoringv1alpha1.MonitoringBinding{
+func monBinding(entry, destination, class string, mode oecorev1.MonitoringExecutionMode, accepted bool, parameters string) *monitoringv1.MonitoringBinding {
+	b := &monitoringv1.MonitoringBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:       monBindingName(entry),
 			Namespace:  monTestNamespace,
 			Generation: 1,
 			Labels: map[string]string{
-				monitoringv1alpha1.BindingInstanceLabel: monTestInstance,
-				monitoringv1alpha1.BindingEntryLabel:    entry,
+				monitoringv1.BindingInstanceLabel: monTestInstance,
+				monitoringv1.BindingEntryLabel:    entry,
 			},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: corev1alpha1.GroupVersion.String(),
+				APIVersion: oecorev1.GroupVersion.String(),
 				Kind:       "Instance",
 				Name:       monTestInstance,
 				UID:        "instance-uid",
 				Controller: new(true),
 			}},
 		},
-		Spec: monitoringv1alpha1.MonitoringBindingSpec{
-			InstanceRef:    commonv1alpha1.ObjectRef{Name: monTestInstance},
-			DestinationRef: commonv1alpha1.MonitoringDestinationRef{Name: destination},
-			ClassRef:       &commonv1alpha1.ObjectRef{Name: class},
+		Spec: monitoringv1.MonitoringBindingSpec{
+			InstanceRef:    commonv1.ObjectRef{Name: monTestInstance},
+			DestinationRef: commonv1.MonitoringDestinationRef{Name: destination},
+			ClassRef:       &commonv1.ObjectRef{Name: class},
 			ExecutionMode:  mode,
 		},
 	}
@@ -147,57 +147,57 @@ func monBinding(entry, destination, class string, mode corev1alpha1.MonitoringEx
 	}
 	if accepted {
 		b.Status.Conditions = []metav1.Condition{{
-			Type:               monitoringv1alpha1.MonitoringBindingConditionAccepted,
+			Type:               monitoringv1.MonitoringBindingConditionAccepted,
 			Status:             metav1.ConditionTrue,
-			Reason:             monitoringv1alpha1.ReasonAccepted,
+			Reason:             monitoringv1.ReasonAccepted,
 			ObservedGeneration: 1,
 		}}
 	}
 	return b
 }
 
-func monPMMBinding(accepted bool, parameters string) *monitoringv1alpha1.MonitoringBinding {
-	return monBinding("pmm", "pmm-prod", "pmm", corev1alpha1.MonitoringExecutionModeProviderManaged, accepted, parameters)
+func monPMMBinding(accepted bool, parameters string) *monitoringv1.MonitoringBinding {
+	return monBinding("pmm", "pmm-prod", "pmm", oecorev1.MonitoringExecutionModeProviderManaged, accepted, parameters)
 }
 
-func monPrometheusBinding() *monitoringv1alpha1.MonitoringBinding {
-	return monBinding("prometheus", "prometheus", "prometheus", corev1alpha1.MonitoringExecutionModeExtensionManaged, true, "")
+func monPrometheusBinding() *monitoringv1.MonitoringBinding {
+	return monBinding("prometheus", "prometheus", "prometheus", oecorev1.MonitoringExecutionModeExtensionManaged, true, "")
 }
 
-func monPMMClass() *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func monPMMClass() *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "pmm"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			ProviderManaged: &monitoringv1alpha1.ProviderManagedFulfilment{
+		Spec: monitoringv1.MonitoringClassSpec{
+			ProviderManaged: &monitoringv1.ProviderManagedFulfilment{
 				Integration:  pmmIntegration,
 				AgentImage:   monTestPMMImage,
 				AgentVersion: "3.8.0",
 			},
-			AuthModes: []commonv1alpha1.AuthMode{{
+			AuthModes: []commonv1.AuthMode{{
 				Name:        "ServiceAccountToken",
-				Credentials: &commonv1alpha1.CredentialKeys{Required: []string{pmmTokenKey}},
+				Credentials: &commonv1.CredentialKeys{Required: []string{pmmTokenKey}},
 			}},
 		},
 	}
 }
 
-func monPrometheusClass() *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func monPrometheusClass() *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "prometheus"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Metrics: &monitoringv1alpha1.MetricsRequirement{}},
+		Spec: monitoringv1.MonitoringClassSpec{
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires: monitoringv1.SourceRequirements{Metrics: &monitoringv1.MetricsRequirement{}},
 			},
-			AuthModes: []commonv1alpha1.AuthMode{{Name: commonv1alpha1.AuthModeAnonymous}},
+			AuthModes: []commonv1.AuthMode{{Name: commonv1.AuthModeAnonymous}},
 		},
 	}
 }
 
-func monDestination(name, class, url string, authentication commonv1alpha1.Authentication) *monitoringv1alpha1.MonitoringDestination {
-	dst := &monitoringv1alpha1.MonitoringDestination{
+func monDestination(name, class, url string, authentication commonv1.Authentication) *monitoringv1.MonitoringDestination {
+	dst := &monitoringv1.MonitoringDestination{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: monTestNamespace},
-		Spec: monitoringv1alpha1.MonitoringDestinationSpec{
-			ClassRef:       commonv1alpha1.ObjectRef{Name: class},
+		Spec: monitoringv1.MonitoringDestinationSpec{
+			ClassRef:       commonv1.ObjectRef{Name: class},
 			Authentication: authentication,
 		},
 	}
@@ -207,18 +207,18 @@ func monDestination(name, class, url string, authentication commonv1alpha1.Authe
 	return dst
 }
 
-func monPrometheusDestination() *monitoringv1alpha1.MonitoringDestination {
-	return monDestination("prometheus", "prometheus", "", commonv1alpha1.Authentication{Mode: commonv1alpha1.AuthModeAnonymous})
+func monPrometheusDestination() *monitoringv1.MonitoringDestination {
+	return monDestination("prometheus", "prometheus", "", commonv1.Authentication{Mode: commonv1.AuthModeAnonymous})
 }
 
-func monPMMAuthentication() commonv1alpha1.Authentication {
-	return commonv1alpha1.Authentication{
+func monPMMAuthentication() commonv1.Authentication {
+	return commonv1.Authentication{
 		Mode:                 "ServiceAccountToken",
-		CredentialsSecretRef: &commonv1alpha1.SecretRef{Name: "pmm-prod-credentials"},
+		CredentialsSecretRef: &commonv1.SecretRef{Name: "pmm-prod-credentials"},
 	}
 }
 
-func monPMMDestination() *monitoringv1alpha1.MonitoringDestination {
+func monPMMDestination() *monitoringv1.MonitoringDestination {
 	return monDestination("pmm-prod", "pmm", "https://pmm.example.com:8443", monPMMAuthentication())
 }
 
@@ -239,7 +239,7 @@ func monSecret(name string, data map[string]string) *corev1.Secret {
 // Instance does not control.
 func monControlled[T client.Object](obj T) T {
 	obj.SetOwnerReferences([]metav1.OwnerReference{{
-		APIVersion: corev1alpha1.GroupVersion.String(),
+		APIVersion: oecorev1.GroupVersion.String(),
 		Kind:       "Instance",
 		Name:       monTestInstance,
 		UID:        "instance-uid",
@@ -304,7 +304,7 @@ func monDesiredPXC() *pxcv1.PerconaXtraDBCluster {
 func TestMonitoringSources(t *testing.T) {
 	t.Parallel()
 
-	engine := corev1alpha1.MetricsEndpoint{
+	engine := oecorev1.MetricsEndpoint{
 		Component: common.ComponentEngine,
 		Kind:      "mysql",
 		PodSelector: map[string]string{
@@ -315,7 +315,7 @@ func TestMonitoringSources(t *testing.T) {
 		Path:   "/metrics",
 		Scheme: "http",
 	}
-	haproxy := corev1alpha1.MetricsEndpoint{
+	haproxy := oecorev1.MetricsEndpoint{
 		Component: common.ComponentProxy,
 		Kind:      "haproxy",
 		PodSelector: map[string]string{
@@ -330,32 +330,32 @@ func TestMonitoringSources(t *testing.T) {
 	tests := []struct {
 		name string
 		objs []client.Object
-		want []corev1alpha1.MetricsEndpoint
+		want []oecorev1.MetricsEndpoint
 	}{
 		{
 			name: "HAProxy and the exporter sidecar",
 			objs: []client.Object{monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, true, false)},
-			want: []corev1alpha1.MetricsEndpoint{engine, haproxy},
+			want: []oecorev1.MetricsEndpoint{engine, haproxy},
 		},
 		{
 			name: "ProxySQL publishes no proxy endpoint",
 			objs: []client.Object{monLivePXC(pxcv1.AppStateReady, common.ProxyTypeProxySQL, true, false)},
-			want: []corev1alpha1.MetricsEndpoint{engine},
+			want: []oecorev1.MetricsEndpoint{engine},
 		},
 		{
 			name: "no engine endpoint without the sidecar",
 			objs: []client.Object{monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, true)},
-			want: []corev1alpha1.MetricsEndpoint{haproxy},
+			want: []oecorev1.MetricsEndpoint{haproxy},
 		},
 		{
 			name: "a rolling restart keeps the endpoints",
 			objs: []client.Object{monReadyPods(monLivePXC(pxcv1.AppStateInit, common.ProxyTypeHAProxy, true, false), 2, 1)},
-			want: []corev1alpha1.MetricsEndpoint{engine, haproxy},
+			want: []oecorev1.MetricsEndpoint{engine, haproxy},
 		},
 		{
 			name: "each component once one of its pods is ready",
 			objs: []client.Object{monReadyPods(monLivePXC(pxcv1.AppStateInit, common.ProxyTypeHAProxy, true, false), 0, 1)},
-			want: []corev1alpha1.MetricsEndpoint{haproxy},
+			want: []oecorev1.MetricsEndpoint{haproxy},
 		},
 		{
 			name: "nothing before a pod is ready",
@@ -382,7 +382,7 @@ func TestMonitoringIntegrations(t *testing.T) {
 
 	raw, err := os.ReadFile(filepath.Join("..", "..", "definition", "monitoring.yaml"))
 	require.NoError(t, err)
-	definition := corev1alpha1.ProviderMonitoring{}
+	definition := oecorev1.ProviderMonitoring{}
 	require.NoError(t, yaml.Unmarshal(raw, &definition))
 
 	assert.ElementsMatch(t, slices.Collect(maps.Keys(definition.Integrations)), (&PXCProvider{}).MonitoringIntegrations())
@@ -391,26 +391,26 @@ func TestMonitoringIntegrations(t *testing.T) {
 func TestMetricsExporterFollowsRequiredSources(t *testing.T) {
 	t.Parallel()
 
-	prometheusEntry := []corev1alpha1.InstanceMonitoringDestination{monEntry("prometheus", "prometheus")}
-	pmmEntry := []corev1alpha1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")}
+	prometheusEntry := []oecorev1.InstanceMonitoringDestination{monEntry("prometheus", "prometheus")}
+	pmmEntry := []oecorev1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")}
 
 	tests := []struct {
 		name          string
-		entries       []corev1alpha1.InstanceMonitoringDestination
-		metricsPolicy corev1alpha1.MonitoringSourcePolicy
+		entries       []oecorev1.InstanceMonitoringDestination
+		metricsPolicy oecorev1.MonitoringSourcePolicy
 		objs          []client.Object
 		want          bool
 	}{
 		{
 			name:          "the Always metrics policy without destinations",
-			metricsPolicy: corev1alpha1.MonitoringSourcePolicyAlways,
+			metricsPolicy: oecorev1.MonitoringSourcePolicyAlways,
 			objs:          []client.Object{monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, false)},
 			want:          true,
 		},
 		{
 			name:          "the Always metrics policy with only PMM bound",
 			entries:       pmmEntry,
-			metricsPolicy: corev1alpha1.MonitoringSourcePolicyAlways,
+			metricsPolicy: oecorev1.MonitoringSourcePolicyAlways,
 			objs: []client.Object{
 				monPMMBinding(true, ""), monPMMDestination(), monPMMClass(), monPMMCredentials(),
 				monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, true),
@@ -419,7 +419,7 @@ func TestMetricsExporterFollowsRequiredSources(t *testing.T) {
 		},
 		{
 			name:          "the OnDemand metrics policy without destinations",
-			metricsPolicy: corev1alpha1.MonitoringSourcePolicyOnDemand,
+			metricsPolicy: oecorev1.MonitoringSourcePolicyOnDemand,
 			objs:          []client.Object{monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, true, false)},
 			want:          false,
 		},
@@ -461,10 +461,10 @@ func TestMetricsExporterFollowsRequiredSources(t *testing.T) {
 			t.Parallel()
 			c := monitoringContext(t, tt.entries, tt.objs...)
 			if tt.metricsPolicy != "" {
-				c.Instance().Spec.Monitoring = &corev1alpha1.InstanceMonitoringSpec{
+				c.Instance().Spec.Monitoring = &oecorev1.InstanceMonitoringSpec{
 					Destinations: tt.entries,
-					Sources: &corev1alpha1.InstanceMonitoringSources{
-						Metrics: &corev1alpha1.InstanceMetricsSource{Policy: tt.metricsPolicy},
+					Sources: &oecorev1.InstanceMonitoringSources{
+						Metrics: &oecorev1.InstanceMetricsSource{Policy: tt.metricsPolicy},
 					},
 				}
 			}
@@ -479,7 +479,7 @@ func TestMetricsExporterFollowsRequiredSources(t *testing.T) {
 func TestMetricsExporterSidecar(t *testing.T) {
 	t.Parallel()
 
-	c := monitoringContext(t, []corev1alpha1.InstanceMonitoringDestination{monEntry("prometheus", "prometheus")},
+	c := monitoringContext(t, []oecorev1.InstanceMonitoringDestination{monEntry("prometheus", "prometheus")},
 		monPrometheusBinding(), monPrometheusDestination(), monPrometheusClass())
 	pxc := monDesiredPXC()
 
@@ -500,19 +500,19 @@ func TestMetricsExporterSidecar(t *testing.T) {
 func TestPMMFollowsRequiredSources(t *testing.T) {
 	t.Parallel()
 
-	pmmEntry := []corev1alpha1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")}
+	pmmEntry := []oecorev1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")}
 	livePMM := monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, true).Spec.PMM
 
 	tests := []struct {
 		name       string
-		entries    []corev1alpha1.InstanceMonitoringDestination
+		entries    []oecorev1.InstanceMonitoringDestination
 		objs       []client.Object
 		wantHost   string
 		wantLive   bool
 		wantNoPMM  bool
 		wantToken  string
 		wantMirror bool
-		wantResult monitoringv1alpha1.ConfiguredReason
+		wantResult monitoringv1.ConfiguredReason
 	}{
 		{
 			name:    "an Accepted binding is rendered",
@@ -525,7 +525,7 @@ func TestPMMFollowsRequiredSources(t *testing.T) {
 			wantHost:   "pmm.example.com:8443",
 			wantToken:  "glsa_token",
 			wantMirror: true,
-			wantResult: monitoringv1alpha1.ReasonAgentTLSNotVerified,
+			wantResult: monitoringv1.ReasonAgentTLSNotVerified,
 		},
 		{
 			name:    "a binding that is not Accepted keeps the live spec.pmm",
@@ -590,7 +590,7 @@ func TestPMMFollowsRequiredSources(t *testing.T) {
 		},
 		{
 			name:    "a usable binding is rendered next to an entry without a binding",
-			entries: []corev1alpha1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod"), monEntry("prometheus", "prometheus")},
+			entries: []oecorev1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod"), monEntry("prometheus", "prometheus")},
 			objs: []client.Object{
 				monPMMBinding(true, ""), monPMMDestination(), monPMMClass(), monPMMCredentials(),
 				monSecret(monTestUsersSecret, nil),
@@ -599,7 +599,7 @@ func TestPMMFollowsRequiredSources(t *testing.T) {
 			wantHost:   "pmm.example.com:8443",
 			wantToken:  "glsa_token",
 			wantMirror: true,
-			wantResult: monitoringv1alpha1.ReasonAgentTLSNotVerified,
+			wantResult: monitoringv1.ReasonAgentTLSNotVerified,
 		},
 		{
 			name:    "a binding that cannot be rendered enables nothing before the cluster exists",
@@ -609,7 +609,7 @@ func TestPMMFollowsRequiredSources(t *testing.T) {
 				monSecret(monTestUsersSecret, nil),
 			},
 			wantNoPMM:  true,
-			wantResult: monitoringv1alpha1.ReasonRenderFailed,
+			wantResult: monitoringv1.ReasonRenderFailed,
 		},
 	}
 	for _, tt := range tests {
@@ -645,7 +645,7 @@ func TestPMMFollowsRequiredSources(t *testing.T) {
 func TestPMMRender(t *testing.T) {
 	t.Parallel()
 
-	c := monitoringContext(t, []corev1alpha1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")},
+	c := monitoringContext(t, []oecorev1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")},
 		monPMMBinding(true, `{"resources":{"requests":{"cpu":"500m"},"limits":{"memory":"512Mi"}}}`),
 		monPMMDestination(), monPMMClass(), monPMMCredentials(),
 		monSecret(monTestUsersSecret, map[string]string{"root": "pw"}),
@@ -678,7 +678,7 @@ func TestPMMRender(t *testing.T) {
 
 	reason, message, staged := c.MonitoringBindingResult(monBindingName("pmm"))
 	require.True(t, staged)
-	assert.Equal(t, monitoringv1alpha1.ReasonAgentTLSNotVerified, reason)
+	assert.Equal(t, monitoringv1.ReasonAgentTLSNotVerified, reason)
 	assert.Contains(t, message, "PMM_AGENT_SERVER_INSECURE_TLS=1")
 }
 
@@ -687,15 +687,15 @@ func TestPMMRenderFailed(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		binding     *monitoringv1alpha1.MonitoringBinding
-		destination *monitoringv1alpha1.MonitoringDestination
+		binding     *monitoringv1.MonitoringBinding
+		destination *monitoringv1.MonitoringDestination
 		credentials *corev1.Secret
 		wantMessage string
 	}{
 		{
 			name:    "undecodable destination parameters",
 			binding: monPMMBinding(true, ""),
-			destination: func() *monitoringv1alpha1.MonitoringDestination {
+			destination: func() *monitoringv1.MonitoringDestination {
 				d := monDestination("pmm-prod", "pmm", "", monPMMAuthentication())
 				d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":443}`)}
 				return d
@@ -734,7 +734,7 @@ func TestPMMRenderFailed(t *testing.T) {
 		{
 			name:    "destination parameter this build does not know",
 			binding: monPMMBinding(true, ""),
-			destination: func() *monitoringv1alpha1.MonitoringDestination {
+			destination: func() *monitoringv1.MonitoringDestination {
 				d := monPMMDestination()
 				d.Spec.Parameters = &runtime.RawExtension{Raw: []byte(`{"url":"https://pmm.example.com","serverHost":"pmm"}`)}
 				return d
@@ -745,13 +745,13 @@ func TestPMMRenderFailed(t *testing.T) {
 		{
 			name:        "destination authentication mode the class does not list",
 			binding:     monPMMBinding(true, ""),
-			destination: monDestination("pmm-prod", "pmm", "https://pmm.example.com", commonv1alpha1.Authentication{Mode: commonv1alpha1.AuthModeAnonymous}),
+			destination: monDestination("pmm-prod", "pmm", "https://pmm.example.com", commonv1.Authentication{Mode: commonv1.AuthModeAnonymous}),
 			wantMessage: `MonitoringClass "pmm" has no authentication mode "Anonymous"`,
 		},
 		{
 			name:        "destination without credentials Secret",
 			binding:     monPMMBinding(true, ""),
-			destination: monDestination("pmm-prod", "pmm", "https://pmm.example.com", commonv1alpha1.Authentication{Mode: "ServiceAccountToken"}),
+			destination: monDestination("pmm-prod", "pmm", "https://pmm.example.com", commonv1.Authentication{Mode: "ServiceAccountToken"}),
 			wantMessage: "authentication mode ServiceAccountToken of MonitoringDestination pmm-prod provides no token",
 		},
 		{
@@ -800,14 +800,14 @@ func TestPMMRenderFailed(t *testing.T) {
 			if tt.credentials != nil {
 				objs = append(objs, tt.credentials)
 			}
-			c := monitoringContext(t, []corev1alpha1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")}, objs...)
+			c := monitoringContext(t, []oecorev1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")}, objs...)
 			pxc := monDesiredPXC()
 
 			require.NoError(t, applyMonitoring(c, pxc, &monTestProviderSpec), "a bad binding never fails Sync")
 
 			reason, message, staged := c.MonitoringBindingResult(monBindingName("pmm"))
 			require.True(t, staged)
-			assert.Equal(t, monitoringv1alpha1.ReasonRenderFailed, reason)
+			assert.Equal(t, monitoringv1.ReasonRenderFailed, reason)
 			assert.Contains(t, message, tt.wantMessage)
 			require.NotNil(t, pxc.Spec.PMM)
 			assert.Equal(t, "live-pmm.example.com", pxc.Spec.PMM.ServerHost, "the live spec.pmm is kept")
@@ -846,7 +846,7 @@ func TestPMMAPIErrorsFailSync(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c := monitoringContextIntercepted(t, []corev1alpha1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")}, tt.funcs,
+			c := monitoringContextIntercepted(t, []oecorev1.InstanceMonitoringDestination{monEntry("pmm", "pmm-prod")}, tt.funcs,
 				monPMMBinding(true, ""), monPMMDestination(), monPMMClass(), monPMMCredentials(),
 				monSecret(monTestUsersSecret, nil),
 				monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, true),

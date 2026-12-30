@@ -17,7 +17,7 @@ package provider
 import (
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 )
@@ -45,13 +45,13 @@ func TestEngineRestartSeverity(t *testing.T) {
 	tests := []struct {
 		name    string
 		live    *pxcv1.PerconaXtraDBCluster
-		wantSev corev1alpha1.MaintenanceSeverity
+		wantSev oecorev1.MaintenanceSeverity
 	}{
-		{name: "no cluster yet is treated as a single node", live: nil, wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "single node has no failover target", live: pxcWithSizes(1, nil, nil), wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "zero size has no failover target", live: pxcWithSizes(0, nil, nil), wantSev: corev1alpha1.MaintenanceDowntime},
-		{name: "two nodes can fail over", live: pxcWithSizes(2, nil, nil), wantSev: corev1alpha1.MaintenanceRollingRestart},
-		{name: "three nodes can fail over", live: pxcWithSizes(3, nil, nil), wantSev: corev1alpha1.MaintenanceRollingRestart},
+		{name: "no cluster yet is treated as a single node", live: nil, wantSev: oecorev1.MaintenanceDowntime},
+		{name: "single node has no failover target", live: pxcWithSizes(1, nil, nil), wantSev: oecorev1.MaintenanceDowntime},
+		{name: "zero size has no failover target", live: pxcWithSizes(0, nil, nil), wantSev: oecorev1.MaintenanceDowntime},
+		{name: "two nodes can fail over", live: pxcWithSizes(2, nil, nil), wantSev: oecorev1.MaintenanceRollingRestart},
+		{name: "three nodes can fail over", live: pxcWithSizes(3, nil, nil), wantSev: oecorev1.MaintenanceRollingRestart},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,30 +68,30 @@ func TestCrVersionSeverity(t *testing.T) {
 	t.Run("HA engine, HA HAProxy: rolling restart", func(t *testing.T) {
 		t.Parallel()
 		got := crVersionSeverity(pxcWithSizes(3, int32p(2), nil))
-		assert.Equal(t, corev1alpha1.MaintenanceRollingRestart, got)
+		assert.Equal(t, oecorev1.MaintenanceRollingRestart, got)
 	})
 
 	t.Run("single engine node: downtime, regardless of proxy", func(t *testing.T) {
 		t.Parallel()
 		got := crVersionSeverity(pxcWithSizes(1, int32p(2), nil))
-		assert.Equal(t, corev1alpha1.MaintenanceDowntime, got)
+		assert.Equal(t, oecorev1.MaintenanceDowntime, got)
 	})
 
 	t.Run("single HAProxy pod fronting an HA engine: downtime", func(t *testing.T) {
 		t.Parallel()
 		got := crVersionSeverity(pxcWithSizes(3, int32p(1), nil))
-		assert.Equal(t, corev1alpha1.MaintenanceDowntime, got)
+		assert.Equal(t, oecorev1.MaintenanceDowntime, got)
 	})
 
 	t.Run("single ProxySQL pod fronting an HA engine: downtime", func(t *testing.T) {
 		t.Parallel()
 		got := crVersionSeverity(pxcWithSizes(3, nil, int32p(1)))
-		assert.Equal(t, corev1alpha1.MaintenanceDowntime, got)
+		assert.Equal(t, oecorev1.MaintenanceDowntime, got)
 	})
 
 	t.Run("no proxy enabled does not force downtime on its own", func(t *testing.T) {
 		t.Parallel()
 		got := crVersionSeverity(pxcWithSizes(3, nil, nil))
-		assert.Equal(t, corev1alpha1.MaintenanceRollingRestart, got)
+		assert.Equal(t, oecorev1.MaintenanceRollingRestart, got)
 	})
 }

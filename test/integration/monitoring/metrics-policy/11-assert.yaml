@@ -1,6 +1,6 @@
 # Once the cluster serves, the provider publishes where the exporter and
 # HAProxy listen, for the user's own scraper.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pxc-metrics-policy

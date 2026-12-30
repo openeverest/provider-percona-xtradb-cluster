@@ -7,14 +7,14 @@ spec:
   replicas: 0
 ---
 # Core accepts both destinations against their claimed classes.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: pmm-it
 status:
   (conditions[?type == 'Accepted'].status | [0]): "True"
 ---
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringDestination
 metadata:
   name: prometheus-it

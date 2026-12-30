@@ -17,7 +17,7 @@ package provider
 import (
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
@@ -175,17 +175,17 @@ func TestValidateEngineStorageShrink(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		storage *corev1alpha1.Storage
+		storage *oecorev1.Storage
 		objs    bool
 		want    []string
 	}{
-		{name: "no cluster yet", storage: &corev1alpha1.Storage{Size: resource.MustParse("1Gi")}},
-		{name: "the provisioned size", storage: &corev1alpha1.Storage{Size: resource.MustParse("25Gi")}, objs: true},
-		{name: "larger", storage: &corev1alpha1.Storage{Size: resource.MustParse("30Gi")}, objs: true},
+		{name: "no cluster yet", storage: &oecorev1.Storage{Size: resource.MustParse("1Gi")}},
+		{name: "the provisioned size", storage: &oecorev1.Storage{Size: resource.MustParse("25Gi")}, objs: true},
+		{name: "larger", storage: &oecorev1.Storage{Size: resource.MustParse("30Gi")}, objs: true},
 		{name: "a legacy Instance without a size keeps the provisioned one", objs: true},
 		{
 			name:    "smaller than provisioned",
-			storage: &corev1alpha1.Storage{Size: resource.MustParse("10Gi")},
+			storage: &oecorev1.Storage{Size: resource.MustParse("10Gi")},
 			objs:    true,
 			want:    []string{"spec.components[engine].storage.size"},
 		},
@@ -200,7 +200,7 @@ func TestValidateEngineStorageShrink(t *testing.T) {
 			} else {
 				c = tlsContext(t, "")
 			}
-			c.Instance().Spec.Components = map[string]corev1alpha1.ComponentSpec{
+			c.Instance().Spec.Components = map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {Storage: tt.storage},
 			}
 

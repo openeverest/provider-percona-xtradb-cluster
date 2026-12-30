@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/components"
@@ -173,7 +173,7 @@ func validateRequestsWithinLimits(resources *corev1.ResourceRequirements, path *
 // bounded has at least proxySQLMinMemory: its memory limit if it sets one,
 // else its memory request. Without either, as with no resources or {},
 // ProxySQL may use what it needs.
-func validateProxySQLResources(proxy corev1alpha1.ComponentSpec, path *field.Path) field.ErrorList {
+func validateProxySQLResources(proxy oecorev1.ComponentSpec, path *field.Path) field.ErrorList {
 	resources := proxyResources(proxy)
 	memPath := path.Child("limits").Key(string(corev1.ResourceMemory))
 	memory, ok := resources.Limits[corev1.ResourceMemory]
@@ -195,7 +195,7 @@ func validateProxySQLResources(proxy corev1alpha1.ComponentSpec, path *field.Pat
 
 // validatePITR checks the PITR parameters of each storage, and that at most
 // one storage enables PITR.
-func validatePITR(backup *corev1alpha1.InstanceBackupSpec) field.ErrorList {
+func validatePITR(backup *oecorev1.InstanceBackupSpec) field.ErrorList {
 	if backup == nil || !backup.Enabled {
 		return nil
 	}
@@ -237,7 +237,7 @@ func validatePITR(backup *corev1alpha1.InstanceBackupSpec) field.ErrorList {
 // buffer pool lazily. It is a later restore, whose prepare job allocates the
 // buffer pool upfront under the same memory limit, that gets OOMKilled by
 // it.
-func validateStorageReclaimPolicy(engine corev1alpha1.ComponentSpec, path *field.Path) field.ErrorList {
+func validateStorageReclaimPolicy(engine oecorev1.ComponentSpec, path *field.Path) field.ErrorList {
 	if engine.Parameters == nil {
 		return nil
 	}
@@ -252,7 +252,7 @@ func validateStorageReclaimPolicy(engine corev1alpha1.ComponentSpec, path *field
 	return field.ErrorList{field.NotSupported(path.Child("parameters", "storageReclaimPolicy"), policy, supported)}
 }
 
-func validateEngineConfiguration(engine corev1alpha1.ComponentSpec, path *field.Path) field.ErrorList {
+func validateEngineConfiguration(engine oecorev1.ComponentSpec, path *field.Path) field.ErrorList {
 	cfg, err := engineConfigurationFromComponent(engine)
 	if err != nil {
 		return field.ErrorList{field.Invalid(

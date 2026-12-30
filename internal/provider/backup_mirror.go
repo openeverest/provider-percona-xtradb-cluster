@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/api/v2/backup/v1alpha1"
-	common "github.com/openeverest/openeverest/api/v2/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/api/v2/core/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	common "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	s3class "github.com/openeverest/openeverest/backupstorageclasses/v2/s3"
 	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/backupclasses"
@@ -41,7 +41,7 @@ const (
 // Mirror() for operator backup events. Return a Backup CR to create it
 // idempotently, or nil to skip (on-demand backups, missing Instance, or backups
 // when Instance has no backup configuration).
-func (p *PXCProvider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1alpha1.Backup, error) {
+func (p *PXCProvider) Mirror(ctx context.Context, c client.Client, obj client.Object) (*backupv1.Backup, error) {
 	pxcBackup, ok := obj.(*pxcv1.PerconaXtraDBClusterBackup)
 	if !ok {
 		return nil, fmt.Errorf("unexpected operator backup type %T", obj)
@@ -57,12 +57,12 @@ func (p *PXCProvider) Mirror(ctx context.Context, c client.Client, obj client.Ob
 	}
 
 	for _, owner := range pxcBackup.OwnerReferences {
-		if owner.Controller != nil && *owner.Controller && owner.APIVersion == backupv1alpha1.GroupVersion.String() && owner.Kind == "Backup" {
+		if owner.Controller != nil && *owner.Controller && owner.APIVersion == backupv1.GroupVersion.String() && owner.Kind == "Backup" {
 			return nil, nil
 		}
 	}
 
-	instance := &corev1alpha1.Instance{}
+	instance := &oecorev1.Instance{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: pxcBackup.Namespace, Name: pxcBackup.Spec.PXCCluster}, instance); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, nil
@@ -84,7 +84,7 @@ func (p *PXCProvider) Mirror(ctx context.Context, c client.Client, obj client.Ob
 		return nil, nil
 	}
 
-	return &backupv1alpha1.Backup{
+	return &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      pxcBackup.Name,
 			Namespace: pxcBackup.Namespace,
@@ -95,9 +95,9 @@ func (p *PXCProvider) Mirror(ctx context.Context, c client.Client, obj client.Ob
 				UID:        pxcBackup.UID,
 			}},
 		},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin: backupv1alpha1.BackupOrigin{
-				Type:        backupv1alpha1.BackupOriginTypeInstance,
+		Spec: backupv1.BackupSpec{
+			Origin: backupv1.BackupOrigin{
+				Type:        backupv1.BackupOriginTypeInstance,
 				InstanceRef: &common.ObjectRef{Name: pxcBackup.Spec.PXCCluster},
 			},
 			ClassRef:     common.ObjectRef{Name: instance.Spec.Backup.ClassRef.Name},
@@ -326,12 +326,12 @@ func renderBackupStorage(c *controller.Context, s controller.ResolvedBackupStora
 
 // buildPXCRetention returns nil (keep all) when the schedule sets no retention.
 // The PXC operator only supports count-based retention.
-func buildPXCRetention(schedule corev1alpha1.InstanceBackupSchedule) (*pxcv1.PXCScheduledBackupRetention, error) {
+func buildPXCRetention(schedule oecorev1.InstanceBackupSchedule) (*pxcv1.PXCScheduledBackupRetention, error) {
 	if schedule.Retention == nil {
 		return nil, nil
 	}
-	if schedule.Retention.Type != corev1alpha1.BackupScheduleRetentionTypeCount {
-		return nil, fmt.Errorf("schedule %q: %s retention is not supported by PXC, use %s", schedule.Name, schedule.Retention.Type, corev1alpha1.BackupScheduleRetentionTypeCount)
+	if schedule.Retention.Type != oecorev1.BackupScheduleRetentionTypeCount {
+		return nil, fmt.Errorf("schedule %q: %s retention is not supported by PXC, use %s", schedule.Name, schedule.Retention.Type, oecorev1.BackupScheduleRetentionTypeCount)
 	}
 	return &pxcv1.PXCScheduledBackupRetention{
 		Type:              "count",
