@@ -138,24 +138,43 @@ spec:
     name: percona-xtradb-cluster
   components:
     engine:
-      type: pxc
-      replicas: 3
-      resources:
-        requests:
-          cpu: 500m
-          memory: 2G
       storage:
-        size: 10Gi
-    proxy:
-      type: haproxy
-      replicas: 2
+        size: 25Gi
+    proxy: {}
 ```
 
 Component names are defined by this provider — see [definition/provider.yaml](definition/provider.yaml).
-`proxy` is required in the `cluster` topology, with an explicit `type` (`haproxy` or
-`proxysql`) and at least one replica.
-`spec.version` and `spec.topology` are optional; the provider defaults apply.
-More examples live in [examples/](examples/).
+Both components are required, and so is `engine.storage.size`; everything else in them is
+optional. `spec.version` and `spec.topology` are optional too. More examples live in
+[examples/](examples/).
+
+### Defaults and presets
+
+The provider never picks capacity for you: CPU, memory and the engine's storage size come from
+the `Instance`. Left unset, `resources` means no requests or limits. It defaults only the
+shape of the cluster:
+
+| Field | Default |
+|---|---|
+| `engine.replicas` | 3 |
+| `proxy.type` | `haproxy` (or `proxysql`) |
+| `proxy.replicas` | 3 |
+| `proxy.storage.size` | 2Gi, ProxySQL's volume; HAProxy has none |
+| `engine.schedulingPolicy`, `proxy.schedulingPolicy` | prefer putting the component's pods on different nodes (`kubernetes.io/hostname`); a single-node cluster still runs them all |
+
+The chart ships a default `ClusterInstancePreset`, `pxc-cluster` (`default: true` in the chart
+values), with v1's "small" size: 3 nodes with limits of 1 CPU and 3Gi memory and 25Gi of
+storage, behind 3 HAProxy pods with limits of 200m CPU and 200Mi memory. The UI pre-fills the
+same values. Change or add presets under `presets` in the chart values.
+
+Rules for setting them:
+
+- `resources: {}` is the same as leaving `resources` unset. `schedulingPolicy: {}` means no affinity or spread constraints, where unset gets the placement above.
+- Set `engine.resources` must include `limits.memory`, so the PXC nodes never run without a memory limit by accident. No request may exceed its limit.
+- Without a memory limit the PXC nodes get a minimal `my.cnf` (a 128M buffer pool); with one, it is sized from the limit.
+- A `proxysql` proxy whose memory is bounded needs at least 1G: its memory limit, or its memory request when it sets no limit. HAProxy's sizing, such as the preset's 200Mi, is too small for it. Without either, ProxySQL may use what it needs.
+- `engine.storage.size` can't be below the size the volumes are provisioned with.
+- An `Instance` created before `engine.storage.size` was required may still lack it. Its volumes keep the size they have and are never resized, and it stays `Ready`; a `ValidationWarning` Event with reason text `StorageSizeRequired` says how to find the size to write, and the provider logs it.
 
 Watch it come up and read the connection details:
 
@@ -182,7 +201,7 @@ it the same way for every provider.
 The connection details Secret is written the first time the database is available, and kept
 current while a change rolls out.
 
-Each component reports `desiredReplicas`, the pods it will have once the cluster runs the `Instance`'s current spec, defaults included: `engine` counts the PXC nodes (3 unless set), `proxy` the HAProxy or ProxySQL pods (2 unless set), and `backup`, which has no pods of its own, is not reported.
+Each component reports `desiredReplicas`, the pods it will have once the cluster runs the `Instance`'s current spec, defaults included: `engine` counts the PXC nodes (3 unless set), `proxy` the HAProxy or ProxySQL pods (3 unless set), and `backup`, which has no pods of its own, is not reported.
 
 A problem makes the `Instance` not `Ready`, with a reason that says what is wrong:
 
@@ -194,6 +213,7 @@ A problem makes the `Instance` not `Ready`, with a reason that says what is wron
 | `ConfigurationRejected` | The operator refuses the cluster's configuration. |
 | `TLSCertificatesNotReady` | The operator cannot get the cluster's certificates. |
 | `ResizeFailed`, `QuotaExceeded` | The volumes of the PXC nodes could not be grown. |
+| `StorageResizeRejected` | The operator rejected the requested volume size, for example because the StorageClass can't expand volumes, and the provider keeps the current size instead of asking again. The message names the size to set to clear it. |
 | `CrashLoopBackOff`, `ImagePullBackOff`, `Unschedulable` | A pod the operator waits for during a rolling update cannot start. |
 | `EngineError` | Any other error the operator reports; the message quotes it. |
 
@@ -208,7 +228,8 @@ What the provider cannot know:
   first error after a successful pass, so a later, different one shows the earlier message
   until a pass succeeds.
 - **An operator error is never a terminal problem**, because the operator does not say which
-  generation it is about.
+  generation it is about. `StorageResizeRejected` is the exception: the provider records the
+  size it asked for, and the operator reverting it can only mean a rejection.
 - **`Upgrading` is best effort.** It is inferred from the image the nodes run, which the
   operator records only once they all run the latest pod template.
 
@@ -217,7 +238,7 @@ What the provider cannot know:
 <!-- BEGIN GENERATED: topologies -->
 | Topology | Default | Description |
 |---|---|---|
-| `cluster` | ✅ | Galera cluster: 3 `engine` members by default, fronted by 2 `proxy` replicas |
+| `cluster` | ✅ | Galera cluster: 3 `engine` members by default, fronted by 3 `proxy` replicas |
 <!-- END GENERATED: topologies -->
 
 The `proxy` component defaults to HAProxy; ProxySQL images are also catalogued.

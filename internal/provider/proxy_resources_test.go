@@ -68,26 +68,6 @@ func existingPXCWithProxySQLVolume(volumeSpec *pxcv1.VolumeSpec) *pxcv1.PerconaX
 	}
 }
 
-func TestProxyResources(t *testing.T) {
-	t.Parallel()
-
-	t.Run("unset falls back to the provider default", func(t *testing.T) {
-		t.Parallel()
-		got := proxyResources(corev1alpha1.ComponentSpec{})
-		assert.Equal(t, defaultProxyResources(), got)
-	})
-
-	t.Run("Instance resources are used verbatim", func(t *testing.T) {
-		t.Parallel()
-		want := &corev1.ResourceRequirements{
-			Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
-			Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
-		}
-		got := proxyResources(corev1alpha1.ComponentSpec{Resources: want})
-		assert.Equal(t, *want, got)
-	})
-}
-
 func TestBuildProxySQLPVC(t *testing.T) {
 	t.Parallel()
 

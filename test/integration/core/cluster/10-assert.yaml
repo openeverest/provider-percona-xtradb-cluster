@@ -50,8 +50,15 @@ spec:
         resources:
           requests:
             storage: 25Gi
+    # v1's default policy: prefer separate nodes, so a single-node
+    # cluster still schedules every pod.
     affinity:
-      antiAffinityTopologyKey: kubernetes.io/hostname
+      advanced:
+        podAntiAffinity:
+          (preferredDuringSchedulingIgnoredDuringExecution[0].weight): 1
+          (preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey): kubernetes.io/hostname
+          (preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/component"): pxc
+          (requiredDuringSchedulingIgnoredDuringExecution == null): true
     (topologySpreadConstraints == null): true
     labels:
       core.openeverest.io/component: engine
@@ -67,8 +74,15 @@ spec:
       requests:
         cpu: "250m"
         memory: 256Mi
+    # v1's default policy: prefer separate nodes, so a single-node
+    # cluster still schedules every pod.
     affinity:
-      antiAffinityTopologyKey: none
+      advanced:
+        podAntiAffinity:
+          (preferredDuringSchedulingIgnoredDuringExecution[0].weight): 1
+          (preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey): kubernetes.io/hostname
+          (preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/component"): haproxy
+          (requiredDuringSchedulingIgnoredDuringExecution == null): true
     (topologySpreadConstraints == null): true
     labels:
       core.openeverest.io/component: proxy

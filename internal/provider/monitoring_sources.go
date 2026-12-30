@@ -185,7 +185,8 @@ func renderPMM(c *controller.Context, rb controller.ResolvedBinding) (*pxcv1.PMM
 		return nil, nil, fmt.Errorf("parameters of destination entry %s: %w", rb.Entry.Name, err)
 	}
 
-	resources, err := pmmResources(c.Instance().Spec.Components[common.ComponentEngine].Resources, pmmResourceRequirements(entry.Resources))
+	engineRes := engineResources(c.Instance().Spec.Components[common.ComponentEngine])
+	resources, err := pmmResources(&engineRes, pmmResourceRequirements(entry.Resources))
 	if err != nil {
 		return nil, nil, fmt.Errorf("parameters of destination entry %s: %w", rb.Entry.Name, err)
 	}

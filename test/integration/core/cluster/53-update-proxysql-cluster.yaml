@@ -17,6 +17,10 @@ spec:
     proxy:
       type: proxysql
       replicas: 2
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
       storage:
         # A StatefulSet's volume claim templates are immutable, so this must
         # not turn the emptyDir patched in below into a PersistentVolumeClaim.
