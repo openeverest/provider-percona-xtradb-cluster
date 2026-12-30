@@ -18,6 +18,7 @@ import (
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/openeverestcompat"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -138,7 +139,11 @@ func scheduledBackupPrefix(namespace, clusterName string) string {
 
 func applyBackupSettings(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster) error {
 	if c.Instance().Spec.Backup == nil || !c.Instance().Spec.Backup.Enabled {
-		pxc.Spec.Backup = nil
+		backup, err := disabledBackupSpec(c)
+		if err != nil {
+			return err
+		}
+		pxc.Spec.Backup = backup
 		return nil
 	}
 
@@ -280,6 +285,37 @@ func applyBackupSettings(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster)
 
 	pxc.Spec.Backup = backupSpec
 	return nil
+}
+
+// disabledBackupSpec returns the operator backup section of an Instance
+// whose backups are off: none, unless the operator still runs the binlog
+// collector. The operator deletes the collector only while spec.backup
+// exists with pitr.enabled=false, so until it is gone the section stays,
+// with nothing in it but the image the operator requires.
+func disabledBackupSpec(c *controller.Context) (*pxcv1.BackupSpec, error) {
+	live := &pxcv1.PerconaXtraDBCluster{}
+	if err := c.Get(live, c.Name()); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get PerconaXtraDBCluster: %w", err)
+	}
+	collector := &appsv1.Deployment{}
+	if err := c.Get(collector, naming.BinlogCollectorDeploymentName(live)); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get binlog collector Deployment: %w", err)
+	}
+	if !metav1.IsControlledBy(collector, live) {
+		return nil, nil
+	}
+	for _, container := range collector.Spec.Template.Spec.Containers {
+		if container.Name == "pitr" && container.Image != "" {
+			return &pxcv1.BackupSpec{Image: container.Image}, nil
+		}
+	}
+	return nil, nil
 }
 
 // renderBackupStorage builds the operator storage of an entry the runtime
