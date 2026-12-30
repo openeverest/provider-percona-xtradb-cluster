@@ -111,10 +111,8 @@ provider:
 # Each preset has 'name', 'enabled' and 'spec' (a full
 # ClusterInstancePresetSpec); the shortName prefixes its name.
 # 'default: true' makes a preset the default preset for its topology: at
-# most one per topology, and it must set spec.topology.type. It takes
-# effect once the provider names it in the Provider's
-# topologies.<name>.defaultPreset, which needs an OpenEverest core release
-# with that field; until then the chart only checks these rules.
+# most one per topology, and it must set spec.topology.type. The chart names
+# it in the Provider's topologies.<name>.defaultPreset, which clients read.
 presets:
   - name: cluster
     enabled: true

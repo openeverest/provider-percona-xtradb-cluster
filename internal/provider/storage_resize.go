@@ -150,12 +150,18 @@ func provisionedEngineStorage(c *controller.Context, pxc *pxcv1.PerconaXtraDBClu
 	if err != nil {
 		return resource.Quantity{}, false, err
 	}
+	size, ok := engineVolumeSize(pxc, sets)
+	return size, ok, nil
+}
+
+// engineVolumeSize returns the size in the volume claim template of the PXC
+// StatefulSet among sets, the cluster's StatefulSets.
+func engineVolumeSize(pxc *pxcv1.PerconaXtraDBCluster, sets []appsv1.StatefulSet) (resource.Quantity, bool) {
 	set := statefulSet(sets, pxc.Name+"-pxc")
 	if set == nil {
-		return resource.Quantity{}, false, nil
+		return resource.Quantity{}, false
 	}
-	size, ok := datadirSize(set)
-	return size, ok, nil
+	return datadirSize(set)
 }
 
 // datadirSize returns the size in a StatefulSet's datadir volume claim
@@ -187,8 +193,11 @@ func hasEngineStorageSize(engine corev1alpha1.ComponentSpec) bool {
 // engine storage size, which only an Instance created before the size was
 // required can do: the size its volumes already have, so that nothing is
 // resized. That is the provisioned size when the cluster exists, else what
-// the PerconaXtraDBCluster asks for, else the old fallback. The Instance
-// warns with StorageSizeRequired, and stays Ready, until its owner writes the size (see Validate).
+// the PerconaXtraDBCluster asks for, else the old fallback. Validate rejects
+// such an Instance, but the runtime keeps applying a generation it synced
+// before (openeverest/openeverest#4099) and reports the error as a
+// SpecOutdated notice, so the Instance stays Ready until its owner writes
+// the size.
 //
 // LEGACY: remove with legacyEngineStorageSize once Release.minUpgradableFrom
 // passes the last release built before v2.0.0.
@@ -210,16 +219,25 @@ func legacyEngineStorage(c *controller.Context, live *pxcv1.PerconaXtraDBCluster
 	return resource.MustParse(legacyEngineStorageSize), nil
 }
 
-// reasonStorageSizeRequired names the notice a legacy Instance without an
-// engine storage size gets; see legacyEngineStorage. It is a notice, not a
-// problem: the database keeps running and the Instance stays Ready.
+// reasonStorageSizeRequired names what a legacy Instance without an engine
+// storage size is missing, in the provider's log; see legacyEngineStorage.
 const reasonStorageSizeRequired = "StorageSizeRequired"
 
-// storageSizeRequiredMessage asks the owner of a legacy Instance to write the
-// engine storage size its volumes keep.
+// storageSizeRequiredMessage is Validate's error for an Instance without an
+// engine storage size. On a legacy Instance the runtime reports it as the
+// SpecOutdated notice, so it says what happens to one too.
+func storageSizeRequiredMessage() string {
+	return "set the size of the PXC volumes, for example 25Gi: there is no default, since it depends on your data. " +
+		"The default preset (pxc-cluster) carries one. An Instance created before the size was required keeps " +
+		"the size its volumes have, shown in status.components[engine].storage.size, but a change to it is " +
+		"applied only once it sets the size"
+}
+
+// legacyStorageSizeMessage is what Sync logs for a legacy Instance: the size
+// its volumes keep, to write into the Instance.
 //
 // LEGACY: remove with legacyEngineStorage.
-func storageSizeRequiredMessage(size string) string {
+func legacyStorageSizeMessage(size string) string {
 	return fmt.Sprintf("%s: spec.components.engine.storage.size is unset. This Instance was created before the "+
 		"size was required, so the PXC volumes keep %s and are never resized. Set "+
 		"spec.components.engine.storage.size to %s.", reasonStorageSizeRequired, size, size)

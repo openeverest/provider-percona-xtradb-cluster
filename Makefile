@@ -12,8 +12,12 @@ RELEASE_FULLCOMMIT ?= $(shell git rev-parse HEAD)
 # tools. (i.e. podman)
 CONTAINER_TOOL ?= docker
 
-# OpenEverest branch the integration environment builds the controller from.
-OPENEVEREST_BRANCH ?= main
+# Commit of openeverest/openeverest pinned in go.mod (a tag or a pseudo-version).
+# The integration environment and the Tilt dev environment build the OpenEverest
+# core from it; CI resolves the same commit from go.mod. Override it (e.g.
+# OPENEVEREST_REF=main) to build against another core ref.
+OPENEVEREST_REF ?= $(shell sed -n 's/.*"Hash":"\([0-9a-f]*\)".*/\1/p' \
+	"$$(go mod download -json github.com/openeverest/openeverest/v2 | sed -n 's/.*"Info": "\(.*\)",/\1/p')")
 
 # Image URL to use all building/pushing image targets
 IMG ?= ghcr.io/openeverest/provider-percona-xtradb-cluster-dev:latest
@@ -168,13 +172,15 @@ test-integration-env-down: ## Tear down the local integration test environment.
 	$(MAKE) k3d-cluster-down
 
 .PHONY: openeverest-checkout
-openeverest-checkout: ## Ensure a local OpenEverest checkout exists for integration env bootstrap.
-	@if [ ! -d "$(OPENEVEREST_DIR)/.git" ]; then \
-		git clone --depth 1 --branch $(OPENEVEREST_BRANCH) https://github.com/openeverest/openeverest "$(OPENEVEREST_DIR)"; \
-	else \
-		git -C "$(OPENEVEREST_DIR)" fetch --depth 1 origin $(OPENEVEREST_BRANCH); \
-		git -C "$(OPENEVEREST_DIR)" checkout --force FETCH_HEAD; \
-	fi
+openeverest-checkout: ## Check out openeverest/openeverest at OPENEVEREST_REF into OPENEVEREST_DIR.
+	@ref="$(OPENEVEREST_REF)"; \
+	test -n "$$ref" || { echo "cannot resolve the openeverest/openeverest commit pinned in go.mod" >&2; exit 1; }; \
+	if [ ! -d "$(OPENEVEREST_DIR)/.git" ]; then \
+		git init -q "$(OPENEVEREST_DIR)"; \
+		git -C "$(OPENEVEREST_DIR)" remote add origin https://github.com/openeverest/openeverest; \
+	fi; \
+	git -C "$(OPENEVEREST_DIR)" fetch --depth 1 origin "$$ref"; \
+	git -C "$(OPENEVEREST_DIR)" checkout --force FETCH_HEAD
 
 .PHONY: test-e2e
 test-e2e: ## Run Playwright E2E tests against a running Everest UI (http://localhost:8080).

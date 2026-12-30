@@ -1,7 +1,7 @@
 # Tiltfile for developing provider-percona-xtradb-cluster.
 #
-# Installs the latest released OpenEverest v2 core, then builds and deploys this
-# provider with live-reload. You do NOT need a local checkout of the core.
+# Installs the OpenEverest v2 core that go.mod requires, then builds and deploys
+# this provider with live-reload. You do NOT need a local checkout of the core.
 #
 # Usage:
 #   make dev-up            # create the k3d cluster and run `tilt up`
@@ -32,12 +32,17 @@ if os.path.exists(local_env_file):
     print('Loading local .env file={0}'.format(local_env_file))
     dotenv(fn=local_env_file)
 
-# Whether to install the released OpenEverest core. Set to false when you run
-# the core from source in a separate Tilt instance.
+# Whether to install the OpenEverest core. Set to false when you run the core
+# from source in a separate Tilt instance.
 install_openeverest = str2bool(os.getenv('INSTALL_OPENEVEREST', 'true'))
 
-# Released OpenEverest core version to install. Empty means latest.
+# Released OpenEverest core chart version to install from the Helm repository.
+# Empty means the core go.mod requires (see "OpenEverest core" below).
 openeverest_version = os.getenv('OPENEVEREST_VERSION', '')
+
+# Whether to build the Everest UI too when the core is built from source (it
+# needs pnpm). Without it the API is served, with an empty UI.
+openeverest_build_ui = str2bool(os.getenv('OPENEVEREST_BUILD_UI', 'false'))
 
 # Helm repository that hosts the OpenEverest core chart.
 openeverest_helm_repo = os.getenv(
@@ -84,17 +89,31 @@ load('ext://helm_resource', 'helm_resource', 'helm_repo')
 load('ext://restart_process', 'docker_build_with_restart')
 
 # ===========================
-# OpenEverest core (released)
+# OpenEverest core
 # ===========================
-# Installed with a real `helm upgrade --install` (via the helm_resource
-# extension) so that the core CRDs bundled in the chart are applied correctly.
-if install_openeverest:
-    helm_repo(
-        'openeverest-repo',
-        openeverest_helm_repo,
-        labels=['openeverest'],
-    )
+# The core this provider builds against, and CI tests against, is the one
+# go.mod requires: a release (e.g. v2.0.0-rc.1), or a commit of core main (a
+# pseudo-version such as v2.0.0-dev.2.0.20261226190048-63d363fe5ff9).
+#   - A release is installed from the Helm repository, at that version.
+#   - A commit is served by no release (this provider's chart refuses to
+#     install on one), so it is built from source: `make openeverest-checkout`
+#     checks it out into _openeverest, its server and controller are built
+#     into one image, and the core chart that commit pins in its go.mod is
+#     installed with them, as the core's own `make deploy` does. The CRDs are
+#     the commit's own, as in CI and in the core's Tiltfile: the chart's
+#     copies can carry an older contract version, which this provider's chart
+#     refuses.
+# OPENEVEREST_VERSION installs that release instead.
+#
+# Either way the chart is installed with a real `helm upgrade --install` (via
+# the helm_resource extension).
+def is_pseudo_version(v):
+    # vX.Y.Z-...yyyymmddhhmmss-abcdefabcdef
+    parts = v.split('-')
+    return (len(parts) >= 3 and len(parts[-1]) == 12 and
+            len(parts[-2]) >= 14 and parts[-2][-14:].isdigit())
 
+if install_openeverest:
     core_flags = [
         '--create-namespace',
         '--set', 'server.initialAdminPassword={0}'.format(ui_admin_password),
@@ -105,19 +124,80 @@ if install_openeverest:
         '--set', 'monitoring.enabled=false',
         '--set', 'createMonitoringResources=false',
     ]
-    if openeverest_version:
-        core_flags = core_flags + ['--version', openeverest_version]
 
-    helm_resource(
-        'openeverest',
-        'openeverest-repo/openeverest',
-        release_name='everest',
-        namespace=everest_namespace,
-        flags=core_flags,
-        port_forwards=[port_forward(8080, 8080, 'Everest UI/API')],
-        resource_deps=['openeverest-repo'],
-        labels=['openeverest'],
-    )
+    core_version = str(local(
+        ['go', 'list', '-m', '-f', '{{.Version}}', 'github.com/openeverest/openeverest/v2'],
+        dir=provider_dir, quiet=True, echo_off=True)).strip()
+
+    if not openeverest_version and is_pseudo_version(core_version):
+        print('Building OpenEverest core {0} from source'.format(core_version))
+        local(['make', '-C', provider_dir, 'openeverest-checkout'])
+        openeverest_dir = '{0}/_openeverest'.format(provider_dir)
+
+        core_targets = 'build build-controller dev-chart'
+        if openeverest_build_ui:
+            core_targets = 'build-ui ' + core_targets
+        local_resource(
+            'openeverest-build',
+            'cd {0} && {1} make {2}'.format(
+                openeverest_dir, provider_build_env, core_targets),
+            labels=['openeverest'],
+        )
+
+        local_resource(
+            'openeverest-crds',
+            ('kubectl apply --server-side --force-conflicts -f {0} && ' +
+             'kubectl wait --for condition=established --timeout=60s -f {0}').format(
+                '{0}/config/crd/bases'.format(openeverest_dir)),
+            labels=['openeverest'],
+        )
+
+        core_image = 'ghcr.io/openeverest/openeverest:tilt-dev'
+        docker_build(
+            core_image,
+            context=openeverest_dir,
+            dockerfile='{0}/build/package/server/Dockerfile'.format(openeverest_dir),
+            target='openeverest',
+            only=['bin/everest', 'bin/manager'],
+        )
+
+        helm_resource(
+            'openeverest',
+            '{0}/bin/dev-chart'.format(openeverest_dir),
+            release_name='everest',
+            namespace=everest_namespace,
+            flags=core_flags + [
+                '--skip-crds',
+                '--set', 'versionMetadataURL=https://check-dev.percona.com',
+            ],
+            # The controller runs the server image unless told otherwise.
+            image_deps=[core_image],
+            image_keys=[('server.image.repository', 'server.image.tag')],
+            port_forwards=[port_forward(8080, 8080, 'Everest UI/API')],
+            resource_deps=['openeverest-build', 'openeverest-crds'],
+            labels=['openeverest'],
+        )
+    else:
+        if not openeverest_version:
+            openeverest_version = core_version[1:]
+        print('Installing OpenEverest core {0} from {1}'.format(
+            openeverest_version, openeverest_helm_repo))
+        helm_repo(
+            'openeverest-repo',
+            openeverest_helm_repo,
+            labels=['openeverest'],
+        )
+
+        helm_resource(
+            'openeverest',
+            'openeverest-repo/openeverest',
+            release_name='everest',
+            namespace=everest_namespace,
+            flags=core_flags + ['--version', openeverest_version],
+            port_forwards=[port_forward(8080, 8080, 'Everest UI/API')],
+            resource_deps=['openeverest-repo'],
+            labels=['openeverest'],
+        )
 
 # ===========================
 # Provider: generate + build
