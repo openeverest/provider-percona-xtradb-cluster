@@ -92,6 +92,23 @@ func defaultHAProxyReadinessProbe() corev1.Probe {
 	}
 }
 
+// defaultPasswordGenerationOptions are the operator's defaults without "$" and
+// "?", which mysqld_exporter can't have in the monitor user's password:
+//   - "$": PMM writes the password to the exporter's config file, where the
+//     exporter expands "$name" as an environment variable
+//     (https://github.com/prometheus/mysqld_exporter/issues/1004).
+//   - "?": the exporter takes it for the start of its connection parameters
+//     (https://github.com/prometheus/mysqld_exporter/pull/1143).
+//
+// Existing passwords do not change.
+func defaultPasswordGenerationOptions() *pxcv1.PasswordGenerationOptions {
+	return &pxcv1.PasswordGenerationOptions{
+		Symbols:   "!#%&()*+,-.<=>@[]^_{}~",
+		MinLength: 16,
+		MaxLength: 20,
+	}
+}
+
 // defaultSpec returns the default PerconaXtraDBClusterSpec for new instances.
 func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 	return pxcv1.PerconaXtraDBClusterSpec{
@@ -100,7 +117,8 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 			Apply:    "disabled",
 			Schedule: "0 4 * * *",
 		},
-		VolumeExpansionEnabled: true,
+		VolumeExpansionEnabled:    true,
+		PasswordGenerationOptions: defaultPasswordGenerationOptions(),
 		PXC: &pxcv1.PXCSpec{
 			PodSpec: &pxcv1.PodSpec{
 				VolumeSpec: &pxcv1.VolumeSpec{

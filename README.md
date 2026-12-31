@@ -347,6 +347,15 @@ monitoring extension.
   holds root, so it is never published itself. Every Sync copies the current password, and
   the copy is deleted once no listed destination needs it. Nothing restarts.
 
+Some `monitor` passwords break the metrics exporter: MySQL metrics are missing and `mysql_up` is
+0, while the Instance is Ready. With PMM it is a `$`
+([mysqld_exporter#1004](https://github.com/prometheus/mysqld_exporter/issues/1004)); with
+classes that scrape metrics it is a `?`
+([mysqld_exporter#1143](https://github.com/prometheus/mysqld_exporter/pull/1143)). Generated
+passwords contain neither, but those of clusters created with v0.7.0 or earlier may. To fix
+one, change the `monitor` key in the `<instance>-credentials` Secret, then restart the MySQL
+pods one at a time: the exporter reads the password only at start.
+
 ### TLS
 
 TLS is on by default. Configure it with the instance-wide `tls` parameter:
