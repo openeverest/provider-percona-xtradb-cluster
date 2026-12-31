@@ -348,7 +348,7 @@ monitoring extension.
   the copy is deleted once no listed destination needs it. Nothing restarts.
 
 Some `monitor` passwords break the metrics exporter: MySQL metrics are missing and `mysql_up` is
-0, while the Instance is Ready. With PMM it is a `$` followed by a letter
+0, while the Instance is Ready. With PMM it is a `$`
 ([mysqld_exporter#1004](https://github.com/prometheus/mysqld_exporter/issues/1004)); with
 classes that scrape metrics it is a `?`
 ([mysqld_exporter#1143](https://github.com/prometheus/mysqld_exporter/pull/1143)). Generated
