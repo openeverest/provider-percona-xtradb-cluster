@@ -79,7 +79,7 @@ All settings live in `dev/.env` (see `dev/.env.example`). Common options:
 Tilt installs the core this provider builds against, which CI tests against
 too: the one `go.mod` requires (`github.com/openeverest/openeverest/api/v2`).
 
-- **A release**, such as `v2.0.0-rc.1`: the core chart of that version, from
+- **A release**, such as `v2.0.0`: the core chart of that version, from
   the OpenEverest Helm repository.
 - **A commit of core `main`** (a pseudo-version, as in the days before a core
   release): no release serves this provider, so Tilt builds that commit.
