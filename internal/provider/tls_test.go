@@ -20,12 +20,13 @@ import (
 
 	cmmeta "github.com/cert-manager/cert-manager/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -47,10 +48,11 @@ func tlsContext(t *testing.T, parameters string, objs ...client.Object) *control
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, appsv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: tlsTestInstance, Namespace: tlsTestNamespace, UID: "instance-uid"},
 	}
 	if parameters != "" {
@@ -257,7 +259,7 @@ func TestGateTLSNamesReissuesApprovedChange(t *testing.T) {
 	c := tlsContext(t, `{"tls":{"additionalNames":["new.example.com"]}}`, existingPXC("old.example.com"),
 		operatorCertificate(tlsTestInstance+"-ssl", "db-pxc", "*.db-pxc", "old.example.com"),
 		operatorCertificate(tlsTestInstance+"-ssl-internal", "db-pxc", "old.example.com", "db-haproxy"))
-	c.Instance().Spec.Maintenance = &corev1alpha1.MaintenanceSpec{Approved: tlsNamesToken(wanted)}
+	c.Instance().Spec.Maintenance = &oecorev1.MaintenanceSpec{Approved: tlsNamesToken(wanted)}
 	pxc := &pxcv1.PerconaXtraDBCluster{}
 	configureTLS(c, pxc, tls)
 

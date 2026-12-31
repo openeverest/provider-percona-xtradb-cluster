@@ -40,6 +40,7 @@ manages pods directly — all lifecycle work is delegated to the operator.
 
 | provider-percona-xtradb-cluster | OpenEverest | Percona Operator for MySQL | Kubernetes |
 |---|---|---|---|
+| `0.7.x` | `2.0.0-rc.1` | `1.20.x` | `1.35`+ |
 | `0.6.x` | `2.0.0-alpha.2` | `1.20.x` | `1.35`+ |
 | `0.5.x` | `2.0.0-alpha.1` | `1.20.x` | `1.32` – `1.34` |
 | `0.4.x` | `2.0.0-dev.4` | `1.20.x` | `1.30` – `1.34` |
@@ -59,7 +60,7 @@ provider itself is covered under [Installation](#installation).
 | Vertical scaling (CPU / memory) | ✅ | `spec.components.<name>.resources` |
 | Version upgrades | ✅ | of the deployed MySQL version — change `spec.version`; see [Versions](#versions) |
 | Custom configuration | ✅ | `my.cnf` via the engine component's `configuration` parameter |
-| Exposure | ✅ | `spec.components.<name>.service.serviceType`: `ClusterIP` (default), `LoadBalancer` or `NodePort`, for `engine` and `proxy` independently. `proxy.service` controls how clients reach HAProxy/ProxySQL and is how most clients should connect; `engine.service` exposes the PXC members' own Service directly, bypassing the proxy, for clients that need a direct connection to a specific node. `service.annotations` and, for `LoadBalancer`, `service.loadBalancerService.sourceRanges` are also supported on both, and are exposed in the UI as well, under **Proxy** and **Advanced configuration** respectively |
+| Exposure | ✅ | `spec.components.<name>.service.type`: `ClusterIP` (default), `LoadBalancer` or `NodePort`, for `engine` and `proxy` independently. `proxy.service` controls how clients reach HAProxy/ProxySQL and is how most clients should connect; `engine.service` exposes the PXC members' own Service directly, bypassing the proxy, for clients that need a direct connection to a specific node. `service.annotations` and, for `LoadBalancer`, `service.loadBalancerSourceRanges` are also supported on both, and are exposed in the UI as well, under **Proxy** and **Advanced configuration** respectively |
 | Monitoring | ✅ | `spec.monitoring.destinations[]`: PMM rendered by the provider; HAProxy and `mysqld_exporter` endpoints, and the `monitor` user for agents that log in, for other monitoring classes, see [Monitoring](#monitoring) |
 | TLS | ✅ | on by default; generated, cert-manager or your own certificates — see [TLS](#tls) |
 
@@ -81,7 +82,7 @@ The provider chart is published as an OCI artifact to GitHub Container Registry:
 ```bash
 helm install provider-percona-xtradb-cluster \
   oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster \
-  --version 0.6.3 \
+  --version 0.7.0 \
   --namespace everest-system
 ```
 
@@ -111,7 +112,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade provider-percona-xtradb-cluster \
-  oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster --version 0.6.3
+  oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster --version 0.7.0
 helm uninstall provider-percona-xtradb-cluster --namespace everest-system
 ```
 
@@ -129,7 +130,7 @@ kubectl get providers.core.openeverest.io percona-xtradb-cluster
 Create an instance:
 
 ```yaml
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: my-instance
@@ -138,24 +139,45 @@ spec:
     name: percona-xtradb-cluster
   components:
     engine:
-      type: pxc
-      replicas: 3
-      resources:
-        requests:
-          cpu: 500m
-          memory: 2G
       storage:
-        size: 10Gi
-    proxy:
-      type: haproxy
-      replicas: 2
+        size: 25Gi
+    proxy: {}
 ```
 
 Component names are defined by this provider — see [definition/provider.yaml](definition/provider.yaml).
-`proxy` is required in the `cluster` topology, with an explicit `type` (`haproxy` or
-`proxysql`) and at least one replica.
-`spec.version` and `spec.topology` are optional; the provider defaults apply.
-More examples live in [examples/](examples/).
+Both components are required, and so is `engine.storage.size`; everything else in them is
+optional. `spec.version` and `spec.topology` are optional too. More examples live in
+[examples/](examples/).
+
+### Defaults and presets
+
+The provider never picks capacity for you: CPU, memory and the engine's storage size come from
+the `Instance`. Left unset, `resources` means no requests or limits. It defaults only the
+shape of the cluster:
+
+| Field | Default |
+|---|---|
+| `engine.replicas` | 3 |
+| `proxy.type` | `haproxy` (or `proxysql`) |
+| `proxy.replicas` | 3 |
+| `proxy.storage.size` | 2Gi, ProxySQL's volume; HAProxy has none |
+| `engine.schedulingPolicy`, `proxy.schedulingPolicy` | prefer putting the component's pods on different nodes (`kubernetes.io/hostname`); a single-node cluster still runs them all |
+
+The chart ships a default `ClusterInstancePreset`, `pxc-cluster` (`default: true` in the chart
+values), with v1's "small" size: 3 nodes with limits of 1 CPU and 3Gi memory and 25Gi of
+storage, behind 3 HAProxy pods with limits of 200m CPU and 200Mi memory. The chart names it in
+the Provider's `spec.topologies.cluster.defaultPreset`, and the UI pre-fills the same values.
+Change or add presets under `presets` in the chart values.
+
+Rules for setting them:
+
+- `resources: {}` is the same as leaving `resources` unset. `schedulingPolicy: {}` means no affinity or spread constraints, where unset gets the placement above.
+- Set `engine.resources` must include `limits.memory`, so the PXC nodes never run without a memory limit by accident. No request may exceed its limit.
+- Without a memory limit the PXC nodes get a minimal `my.cnf` (a 128M buffer pool); with one, it is sized from the limit.
+- A `proxysql` proxy whose memory is bounded needs at least 1G: its memory limit, or its memory request when it sets no limit. HAProxy's sizing, such as the preset's 200Mi, is too small for it. Without either, ProxySQL may use what it needs.
+- `storage.type` can only be `Persistent`, the default: the provider declares no `Ephemeral` storage, so OpenEverest refuses it. A `Persistent` storage needs a `size`, so `storage: {}` is refused.
+- `engine.storage.size` can't be below the size the volumes are provisioned with.
+- An `Instance` created before `engine.storage.size` was required may still lack it. Its volumes keep the size they have and are never resized, and it stays `Ready` with a `SpecOutdated` notice that asks for the size. `status.components[engine].storage.size` shows the size to write. OpenEverest still admits a change that leaves its `storage` as it is, but applies it only once the `Instance` sets the size.
 
 Watch it come up and read the connection details:
 
@@ -182,7 +204,7 @@ it the same way for every provider.
 The connection details Secret is written the first time the database is available, and kept
 current while a change rolls out.
 
-Each component reports `desiredReplicas`, the pods it will have once the cluster runs the `Instance`'s current spec, defaults included: `engine` counts the PXC nodes (3 unless set), `proxy` the HAProxy or ProxySQL pods (2 unless set), and `backup`, which has no pods of its own, is not reported.
+Each component reports `desiredReplicas`, the pods it will have once the cluster runs the `Instance`'s current spec, defaults included: `engine` counts the PXC nodes (3 unless set), `proxy` the HAProxy or ProxySQL pods (3 unless set), and `backup`, which has no pods of its own, is not reported.
 
 A problem makes the `Instance` not `Ready`, with a reason that says what is wrong:
 
@@ -194,10 +216,11 @@ A problem makes the `Instance` not `Ready`, with a reason that says what is wron
 | `ConfigurationRejected` | The operator refuses the cluster's configuration. |
 | `TLSCertificatesNotReady` | The operator cannot get the cluster's certificates. |
 | `ResizeFailed`, `QuotaExceeded` | The volumes of the PXC nodes could not be grown. |
+| `StorageResizeRejected` | The operator rejected the requested volume size, for example because the StorageClass can't expand volumes, and the provider keeps the current size instead of asking again. The message names the size to set to clear it. |
 | `CrashLoopBackOff`, `ImagePullBackOff`, `Unschedulable` | A pod the operator waits for during a rolling update cannot start. |
 | `EngineError` | Any other error the operator reports; the message quotes it. |
 
-Two operator errors are not problems, because the operator retries them on its next pass: a pod that takes longer than the operator's wait limit to restart, and a write that conflicted with another one. While either lasts, the `Instance` waits and says so.
+Some operator errors are not problems, because the operator retries them on its next pass: a pod that takes longer than the operator's wait limit to restart, a write that conflicted with another one, an exec into a binlog collector pod that is being replaced, and a smart update that cannot reach the HAProxy or ProxySQL pods while they are being replaced. While one lasts, the `Instance` waits and says so. One that lasts 10 minutes is reported as a problem after all, from the operator's error condition: the operator keeps the first error until a pass succeeds, so by then its passes may be failing for another reason.
 
 What the provider cannot know:
 
@@ -208,7 +231,8 @@ What the provider cannot know:
   first error after a successful pass, so a later, different one shows the earlier message
   until a pass succeeds.
 - **An operator error is never a terminal problem**, because the operator does not say which
-  generation it is about.
+  generation it is about. `StorageResizeRejected` is the exception: the provider records the
+  size it asked for, and the operator reverting it can only mean a rejection.
 - **`Upgrading` is best effort.** It is inferred from the image the nodes run, which the
   operator records only once they all run the latest pod template.
 
@@ -217,7 +241,7 @@ What the provider cannot know:
 <!-- BEGIN GENERATED: topologies -->
 | Topology | Default | Description |
 |---|---|---|
-| `cluster` | ✅ | Galera cluster: 3 `engine` members by default, fronted by 2 `proxy` replicas |
+| `cluster` | ✅ | Galera cluster: 3 `engine` members by default, fronted by 3 `proxy` replicas |
 <!-- END GENERATED: topologies -->
 
 The `proxy` component defaults to HAProxy; ProxySQL images are also catalogued.
@@ -259,7 +283,7 @@ The technology-specific knobs worth knowing about:
 
 | Parameter | Applies to | Purpose |
 |---|---|---|
-| `configuration` | `engine` | Raw `my.cnf` configuration passed to the operator. Rejected if it sets `innodb_buffer_pool_size` bigger than the engine's own memory limit (or request, absent a limit): the cluster itself can run like that, since InnoDB only grows into the buffer pool lazily, but a restore's prepare job allocates it upfront and gets OOMKilled by it. |
+| `configuration` | `engine` | Raw `my.cnf` configuration passed to the operator. Rejected if it sets `innodb_buffer_pool_size` bigger than the engine's own memory limit (or request, absent a limit): the cluster itself can run like that, since InnoDB only grows into the buffer pool lazily, but a restore's prepare job allocates it upfront and gets OOMKilled by it. The one exception is a cluster that already runs like that, such as one adopted from OpenEverest v1, whose preset pairs a 1.3Gi buffer pool with every memory limit below 8Gi: when the `PerconaXtraDBCluster` of the Instance's name already has a buffer pool at least as big under a memory limit no bigger, the Instance is admitted with a warning (also recorded as a `ValidationWarning` Event on it), and every restore into the cluster fails before it starts, leaving the cluster running, until the buffer pool is lowered or the memory limit raised. A bigger buffer pool or a smaller memory limit than the cluster runs is still rejected. |
 | `storageReclaimPolicy` | `engine` | `Delete` (default) or `Retain` — see [Data retention](#data-retention). |
 | `tls` | instance-wide (`spec.parameters.tls`) | TLS mode and certificate source — see [TLS](#tls) |
 
@@ -271,7 +295,7 @@ any time.
 
 | Value | Behaviour |
 |---|---|
-| `Delete` (default) | The PVCs are deleted with the Instance, along with the Secrets `everest-secrets-<name>` and `internal-<name>` that hold the database passwords. |
+| `Delete` (default) | The PVCs are deleted with the Instance, along with the Secrets `<name>-credentials` and `internal-<name>` that hold the database passwords. |
 | `Retain` | The PVCs and those Secrets are kept. |
 
 ```yaml
@@ -405,7 +429,7 @@ spec:
   ca:
     secretName: company-ca
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: mydb

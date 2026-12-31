@@ -20,30 +20,25 @@ import (
 	"net"
 	"net/url"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/backupclasses"
 	"github.com/openeverest/provider-percona-xtradb-cluster/definition/components"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
-)
-
-const (
-	defaultEngineReplicas int32 = 3
-	defaultProxyReplicas  int32 = 2
 )
 
 // defaultPXCLivenessProbe and the other defaultXxxProbe functions return the
@@ -125,13 +120,11 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 				VolumeSpec: &pxcv1.VolumeSpec{
 					PersistentVolumeClaim: &corev1.PersistentVolumeClaimSpec{
 						Resources: corev1.VolumeResourceRequirements{
-							Requests: corev1.ResourceList{
-								corev1.ResourceStorage: resource.MustParse("6Gi"),
-							},
+							Requests: corev1.ResourceList{},
 						},
 					},
 				},
-				Size:            3,
+				Size:            defaultEngineReplicas,
 				LivenessProbes:  defaultPXCLivenessProbe(),
 				ReadinessProbes: defaultPXCReadinessProbe(),
 			},
@@ -139,11 +132,39 @@ func defaultSpec() pxcv1.PerconaXtraDBClusterSpec {
 		HAProxy: &pxcv1.HAProxySpec{
 			PodSpec: pxcv1.PodSpec{
 				Enabled:         true,
-				Size:            2,
+				Size:            defaultProxyReplicas,
 				LivenessProbes:  defaultHAProxyLivenessProbe(),
 				ReadinessProbes: defaultHAProxyReadinessProbe(),
 			},
 		},
+	}
+}
+
+// applyEngineSizing sets the resources and storage of the PXC nodes from the
+// engine component, on top of what defaultSpec put in pod. Unset resources
+// mean no requests or limits. The size is left unset when the engine sets
+// none, which only a legacy Instance does; see
+// legacyEngineStorage.
+func applyEngineSizing(pod *pxcv1.PodSpec, engine oecorev1.ComponentSpec) {
+	pod.Resources = engineResources(engine)
+	if engine.Storage == nil {
+		return
+	}
+	if pod.VolumeSpec == nil {
+		pod.VolumeSpec = &pxcv1.VolumeSpec{}
+	}
+	if pod.VolumeSpec.PersistentVolumeClaim == nil {
+		pod.VolumeSpec.PersistentVolumeClaim = &corev1.PersistentVolumeClaimSpec{}
+	}
+	pvc := pod.VolumeSpec.PersistentVolumeClaim
+	if pvc.Resources.Requests == nil {
+		pvc.Resources.Requests = corev1.ResourceList{}
+	}
+	if !engine.Storage.Size.IsZero() {
+		pvc.Resources.Requests[corev1.ResourceStorage] = engine.Storage.Size
+	}
+	if engine.Storage.StorageClass != nil && *engine.Storage.StorageClass != "" {
+		pvc.StorageClassName = engine.Storage.StorageClass
 	}
 }
 
@@ -159,14 +180,14 @@ func proxyReplicas(c *controller.Context) int32 {
 	return replicasOrDefault(c.Instance().Spec.Components[common.ComponentProxy], defaultProxyReplicas)
 }
 
-func replicasOrDefault(component corev1alpha1.ComponentSpec, def int32) int32 {
+func replicasOrDefault(component oecorev1.ComponentSpec, def int32) int32 {
 	if component.Replicas != nil {
 		return *component.Replicas
 	}
 	return def
 }
 
-func imageForComponentTypeVersion(spec *corev1alpha1.ProviderSpec, componentType, version string) string {
+func imageForComponentTypeVersion(spec *oecorev1.ProviderSpec, componentType, version string) string {
 	ct, ok := spec.ComponentTypes[componentType]
 	if !ok {
 		return ""
@@ -179,7 +200,7 @@ func imageForComponentTypeVersion(spec *corev1alpha1.ProviderSpec, componentType
 	return ""
 }
 
-func defaultImageForComponentType(spec *corev1alpha1.ProviderSpec, componentType string) string {
+func defaultImageForComponentType(spec *oecorev1.ProviderSpec, componentType string) string {
 	if image := controller.GetDefaultImage(spec, componentType); image != "" {
 		return image
 	}
@@ -195,7 +216,7 @@ func defaultImageForComponentType(spec *corev1alpha1.ProviderSpec, componentType
 	return ""
 }
 
-func backupImageForEngineVersion(spec *corev1alpha1.ProviderSpec, engineVersion string) string {
+func backupImageForEngineVersion(spec *oecorev1.ProviderSpec, engineVersion string) string {
 	if spec == nil || engineVersion == "" {
 		return ""
 	}
@@ -216,7 +237,7 @@ func backupImageForEngineVersion(spec *corev1alpha1.ProviderSpec, engineVersion 
 	return defaultImageForComponentType(spec, common.ComponentBackup)
 }
 
-func imageForBundledProxy(c *controller.Context, spec *corev1alpha1.ProviderSpec, proxyType string) (string, error) {
+func imageForBundledProxy(c *controller.Context, spec *oecorev1.ProviderSpec, proxyType string) (string, error) {
 	selectedBundle := controller.EffectiveVersionBundleName(spec, c.Instance())
 	if selectedBundle != "" {
 		bundle, err := controller.ResolveVersionBundle(spec, selectedBundle)
@@ -281,38 +302,16 @@ func SyncPXC(c *controller.Context) error {
 	}
 	nodes := engineReplicas(c)
 	pxc.Spec.PXC.Size = nodes
-	if engine.Resources != nil {
-		pxc.Spec.PXC.Resources = *engine.Resources
-	}
-	if engine.Storage != nil {
-		if pxc.Spec.PXC.VolumeSpec == nil {
-			pxc.Spec.PXC.VolumeSpec = &pxcv1.VolumeSpec{}
-		}
-		if pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim == nil {
-			pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim = &corev1.PersistentVolumeClaimSpec{}
-		}
-		pvc := pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim
-		if pvc.Resources.Requests == nil {
-			pvc.Resources.Requests = corev1.ResourceList{}
-		}
-		if !engine.Storage.Size.IsZero() {
-			pvc.Resources.Requests[corev1.ResourceStorage] = engine.Storage.Size
-		}
-		if engine.Storage.StorageClass != nil && *engine.Storage.StorageClass != "" {
-			pvc.StorageClassName = engine.Storage.StorageClass
-		}
-	}
-	applyScheduling(pxc.Spec.PXC.PodSpec, engine.SchedulingPolicy, naming.LabelsPXC(pxc), corev1.LabelHostname)
+	applyEngineSizing(pxc.Spec.PXC.PodSpec, engine)
+	applyScheduling(pxc.Spec.PXC.PodSpec, engine.SchedulingPolicy, naming.LabelsPXC(pxc))
 
 	proxy, ok := c.Instance().Spec.Components[common.ComponentProxy]
-	if !ok || proxy.Type == "" {
+	if !ok {
 		return fmt.Errorf("instance spec has invalid %q component; this should be caught by Validate", common.ComponentProxy)
 	}
 
-	proxyType := proxy.Type
+	proxyType := proxyTypeOf(proxy)
 	proxies := proxyReplicas(c)
-	// Proxies hold no data, so their replicas may share a node.
-	proxyAntiAffinityKey := pxcv1.AffinityTopologyKeyOff
 	resources := proxyResources(proxy)
 
 	if proxyType == common.ProxyTypeProxySQL {
@@ -329,7 +328,7 @@ func SyncPXC(c *controller.Context) error {
 				VolumeSpec: volumeSpec,
 			},
 		}
-		applyScheduling(&pxc.Spec.ProxySQL.PodSpec, proxy.SchedulingPolicy, naming.LabelsProxySQL(pxc), proxyAntiAffinityKey)
+		applyScheduling(&pxc.Spec.ProxySQL.PodSpec, proxy.SchedulingPolicy, naming.LabelsProxySQL(pxc))
 	} else {
 		if pxc.Spec.HAProxy == nil {
 			pxc.Spec.HAProxy = &pxcv1.HAProxySpec{}
@@ -338,7 +337,7 @@ func SyncPXC(c *controller.Context) error {
 		pxc.Spec.HAProxy.Size = proxies
 		pxc.Spec.HAProxy.Resources = resources
 		pxc.Spec.ProxySQL = nil
-		applyScheduling(&pxc.Spec.HAProxy.PodSpec, proxy.SchedulingPolicy, naming.LabelsHAProxy(pxc), proxyAntiAffinityKey)
+		applyScheduling(&pxc.Spec.HAProxy.PodSpec, proxy.SchedulingPolicy, naming.LabelsHAProxy(pxc))
 	}
 	labelPods(c, pxc)
 
@@ -365,7 +364,7 @@ func SyncPXC(c *controller.Context) error {
 	if engineConfig != "" {
 		pxc.Spec.PXC.Configuration = engineConfig
 	} else {
-		pxc.Spec.PXC.Configuration = defaultConfigurationForEngine(nodes, engine.Resources)
+		pxc.Spec.PXC.Configuration = defaultConfigurationForEngine(nodes, &pxc.Spec.PXC.Resources)
 	}
 	// A single-node cluster's backup Job runs garbd to join the cluster and
 	// take the SST, and if garbd crashes on exit instead of leaving cleanly
@@ -417,27 +416,23 @@ func SyncPXC(c *controller.Context) error {
 	}
 	pxc.Spec.PXC.ImagePullPolicy = corev1.PullIfNotPresent
 
-	proxyImage := ""
-	if proxyType != "" {
-		if proxy.Image != "" {
-			proxyImage = proxy.Image
-		} else if proxy.Version != "" {
-			proxyImage = imageForComponentTypeVersion(spec, proxyType, proxy.Version)
+	proxyImage := proxy.Image
+	if proxyImage == "" && proxy.Version != "" {
+		proxyImage = imageForComponentTypeVersion(spec, proxyType, proxy.Version)
+	}
+	if proxyImage == "" {
+		proxyImage, err = imageForBundledProxy(c, spec, proxyType)
+		if err != nil {
+			return err
 		}
-		if proxyImage == "" {
-			proxyImage, err = imageForBundledProxy(c, spec, proxyType)
-			if err != nil {
-				return err
-			}
-		}
-		switch proxyType {
-		case common.ProxyTypeHAProxy:
-			pxc.Spec.HAProxy.Image = proxyImage
-		case common.ProxyTypeProxySQL:
-			pxc.Spec.ProxySQL.Image = proxyImage
-		default:
-			return fmt.Errorf("unsupported proxy type %q", proxyType)
-		}
+	}
+	switch proxyType {
+	case common.ProxyTypeHAProxy:
+		pxc.Spec.HAProxy.Image = proxyImage
+	case common.ProxyTypeProxySQL:
+		pxc.Spec.ProxySQL.Image = proxyImage
+	default:
+		return fmt.Errorf("unsupported proxy type %q", proxyType)
 	}
 
 	proxyConfig, cfgErr := proxyConfigurationFromComponent(proxy)
@@ -459,8 +454,10 @@ func SyncPXC(c *controller.Context) error {
 		return err
 	}
 
-	usersSecretName := "everest-secrets-" + c.Name()
-
+	usersSecretName := credentialsSecret(c.Name())
+	if err := moveUsersSecret(c, usersSecretName); err != nil {
+		return err
+	}
 	pxc.Spec.SecretsName = usersSecretName
 
 	if err := applyMonitoring(c, pxc, spec); err != nil {
@@ -481,6 +478,26 @@ func SyncPXC(c *controller.Context) error {
 			return err
 		}
 	}
+
+	live := &pxcv1.PerconaXtraDBCluster{}
+	switch err := c.Get(live, c.Name()); {
+	case apierrors.IsNotFound(err):
+		live = nil
+	case err != nil:
+		return fmt.Errorf("get current PerconaXtraDBCluster: %w", err)
+	}
+	if !hasEngineStorageSize(engine) {
+		size, err := legacyEngineStorage(c, live)
+		if err != nil {
+			return err
+		}
+		pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage] = size
+		// The runtime reports Validate's error as the SpecOutdated notice;
+		// the log names the size to write.
+		log.FromContext(c.Context()).Info(legacyStorageSizeMessage(size.String()),
+			"reason", reasonStorageSizeRequired, "size", size.String())
+	}
+	backOffRejectedResize(live, pxc)
 
 	if err := c.Apply(pxc); err != nil {
 		return err
@@ -504,7 +521,7 @@ func SyncPXC(c *controller.Context) error {
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    false,
 				State:   controller.DataSourceStateWaiting,
-				Reason:  corev1alpha1.ReasonDataSourceWaitingForCluster,
+				Reason:  oecorev1.ReasonDataSourceWaitingForCluster,
 				Message: "waiting for PerconaXtraDBCluster to be Ready",
 			})
 			return nil
@@ -639,11 +656,11 @@ func ensureDataSourceCredentials(c *controller.Context, targetSecretName string)
 			c.SetDataSourceStatus(controller.DataSourceStatus{
 				Done:    true,
 				State:   controller.DataSourceStateFailed,
-				Reason:  corev1alpha1.ReasonDataSourceFailed,
+				Reason:  oecorev1.ReasonDataSourceFailed,
 				Message: message,
 			})
 			return &controller.DataSourceConfigError{
-				Reason:  corev1alpha1.ReasonDataSourceFailed,
+				Reason:  oecorev1.ReasonDataSourceFailed,
 				Message: message,
 			}
 		}
@@ -683,8 +700,8 @@ func dataSourceSecretName(c *controller.Context) (string, error) {
 	}
 	switch {
 	case sourceInstanceName != "":
-		// The source Instance's users secret follows the same naming convention.
-		return "everest-secrets-" + sourceInstanceName, nil
+		// The users Secret the source Instance's cluster reads.
+		return usersSecretOf(c, sourceInstanceName)
 	case c.Instance().Spec.UserSecretRef != nil:
 		// An External Backup (or any source with no live Instance) has no
 		// secret of its own to copy; the user names one directly instead.
@@ -704,11 +721,11 @@ func dataSourceSecretName(c *controller.Context) (string, error) {
 func dataSourceInstanceName(c *controller.Context) (string, error) {
 	ds := c.Instance().Spec.DataSource
 	switch ds.Type {
-	case backupv1alpha1.DataSourceTypeBackup:
+	case backupv1.DataSourceTypeBackup:
 		if ds.Backup == nil || ds.Backup.BackupRef.Name == "" {
 			return "", nil
 		}
-		srcBackup := &backupv1alpha1.Backup{}
+		srcBackup := &backupv1.Backup{}
 		if err := c.Get(srcBackup, ds.Backup.BackupRef.Name); err != nil {
 			if apierrors.IsNotFound(err) {
 				return "", nil
@@ -720,7 +737,7 @@ func dataSourceInstanceName(c *controller.Context) (string, error) {
 			return "", nil
 		}
 		return srcBackup.Spec.Origin.InstanceRef.Name, nil
-	case backupv1alpha1.DataSourceTypePointInTime:
+	case backupv1.DataSourceTypePointInTime:
 		if ds.PointInTime == nil || ds.PointInTime.Source.InstanceRef == nil {
 			return "", nil
 		}
@@ -772,9 +789,10 @@ func CleanupPXC(c *controller.Context) error {
 type PXCProvider struct {
 	controller.BaseProvider
 	// client is injected separately from BaseProvider (see SetClient)
-	// because BackupImporter.ImportBackups is called directly by the
-	// reconciler, outside any Context, so it has no other way to read a
-	// BackupStorage's credentials.
+	// because BackupImporter.ImportBackups and Validate are called by the
+	// runtime outside any Context: ImportBackups has no other way to read
+	// a BackupStorage's credentials, nor Validate the PerconaXtraDBCluster
+	// an Instance adopts (see validateEngineConfiguration).
 	client client.Client
 }
 
@@ -797,10 +815,12 @@ func NewPXCProviderInterface() *PXCProvider {
 		SchemeFuncs: []func(*runtime.Scheme) error{
 			pxcv1.SchemeBuilder.AddToScheme,
 			// Sync lists MonitoringBindings and the conformance harness's scheme has only these.
-			monitoringv1alpha1.SchemeBuilder.AddToScheme,
-			backupv1alpha1.SchemeBuilder.AddToScheme,
+			monitoringv1.SchemeBuilder.AddToScheme,
+			backupv1.SchemeBuilder.AddToScheme,
 			// StatefulSets are read to tell whether the cluster has rolled out.
 			appsv1.AddToScheme,
+			// The operator's webhook configuration is removed at start-up.
+			admissionregistrationv1.AddToScheme,
 		},
 		WatchConfigs: []controller.WatchConfig{
 			// Watch owned PXC resources - only trigger on spec changes
@@ -817,7 +837,7 @@ func NewPXCProviderInterface() *PXCProvider {
 			// as one reaches a terminal state. The engine usually reports ready
 			// before the Restore CR does, so without this the Instance would
 			// keep reporting it until an unrelated event arrived.
-			controller.WatchExternal(&backupv1alpha1.Restore{},
+			controller.WatchExternal(&backupv1.Restore{},
 				handler.EnqueueRequestsFromMapFunc(enqueueRestoreInstance()),
 			),
 			// Watch the cluster's StatefulSets: the Instance has converged
@@ -852,7 +872,12 @@ func (p *PXCProvider) Cleanup(c *controller.Context) error {
 // buildConnectionDetails reads the PXC Users secret and combines it with host info
 // to produce a set of well-known connection details.
 func buildConnectionDetails(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster) (controller.ConnectionDetails, error) {
-	secretName := "everest-secrets-" + c.Name()
+	// The Secret the cluster reads, which Sync names; credentialsSecret
+	// until the cluster has its spec.
+	secretName := pxc.Spec.SecretsName
+	if secretName == "" {
+		secretName = credentialsSecret(c.Name())
+	}
 	secret := &corev1.Secret{}
 	if err := c.Get(secret, secretName); err != nil {
 		return controller.ConnectionDetails{}, fmt.Errorf("failed to get credentials secret %s: %w", secretName, err)
@@ -909,7 +934,7 @@ func buildConnectionDetails(c *controller.Context, pxc *pxcv1.PerconaXtraDBClust
 var _ controller.ProviderInterface = (*PXCProvider)(nil)
 var _ controller.WatchProvider = (*PXCProvider)(nil)
 
-func engineConfigurationFromComponent(component corev1alpha1.ComponentSpec) (string, error) {
+func engineConfigurationFromComponent(component oecorev1.ComponentSpec) (string, error) {
 	if component.Parameters == nil || len(component.Parameters.Raw) == 0 {
 		return "", nil
 	}
@@ -925,7 +950,7 @@ func engineConfigurationFromComponent(component corev1alpha1.ComponentSpec) (str
 // configuration, this is passed through verbatim rather than parsed, since
 // the operator applies it as raw config file content (haproxy.cfg or
 // proxysql.cnf, depending on the selected proxy type).
-func proxyConfigurationFromComponent(proxy corev1alpha1.ComponentSpec) (string, error) {
+func proxyConfigurationFromComponent(proxy oecorev1.ComponentSpec) (string, error) {
 	if proxy.Parameters == nil || len(proxy.Parameters.Raw) == 0 {
 		return "", nil
 	}
@@ -936,7 +961,7 @@ func proxyConfigurationFromComponent(proxy corev1alpha1.ComponentSpec) (string, 
 	return cfg.Configuration, nil
 }
 
-func applyServiceExpose(pxc *pxcv1.PerconaXtraDBCluster, engine, proxy corev1alpha1.ComponentSpec) {
+func applyServiceExpose(pxc *pxcv1.PerconaXtraDBCluster, engine, proxy oecorev1.ComponentSpec) {
 	if expose := buildServiceExpose(engine.Service); expose != nil {
 		pxc.Spec.PXC.Expose = *expose
 	}
@@ -953,19 +978,19 @@ func applyServiceExpose(pxc *pxcv1.PerconaXtraDBCluster, engine, proxy corev1alp
 	}
 }
 
-func buildServiceExpose(svc *corev1alpha1.Service) *pxcv1.ServiceExpose {
+func buildServiceExpose(svc *oecorev1.Service) *pxcv1.ServiceExpose {
 	if svc == nil {
 		return nil
 	}
 
 	expose := &pxcv1.ServiceExpose{
-		Type: svc.ServiceType,
+		Type: svc.Type,
 	}
 	if len(svc.Annotations) > 0 {
 		expose.Annotations = svc.Annotations
 	}
-	if svc.ServiceType == corev1.ServiceTypeLoadBalancer && svc.LoadBalancerService != nil {
-		ranges := svc.LoadBalancerService.SourceRanges.NormalizedSourceRanges()
+	if svc.Type == corev1.ServiceTypeLoadBalancer {
+		ranges := svc.LoadBalancerSourceRanges.NormalizedSourceRanges()
 		if len(ranges) > 0 {
 			expose.LoadBalancerSourceRanges = []string(ranges)
 		}

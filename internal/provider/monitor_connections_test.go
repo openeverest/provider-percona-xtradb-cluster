@@ -17,10 +17,10 @@ package provider
 import (
 	"testing"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,14 +34,14 @@ import (
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 )
 
-func monConnectionClass() *monitoringv1alpha1.MonitoringClass {
-	return &monitoringv1alpha1.MonitoringClass{
+func monConnectionClass() *monitoringv1.MonitoringClass {
+	return &monitoringv1.MonitoringClass{
 		ObjectMeta: metav1.ObjectMeta{Name: "releem"},
-		Spec: monitoringv1alpha1.MonitoringClassSpec{
-			ExtensionManaged: &monitoringv1alpha1.ExtensionManagedFulfilment{
-				Requires: monitoringv1alpha1.SourceRequirements{Connection: true},
+		Spec: monitoringv1.MonitoringClassSpec{
+			ExtensionManaged: &monitoringv1.ExtensionManagedFulfilment{
+				Requires: monitoringv1.SourceRequirements{Connection: &monitoringv1.ConnectionRequirement{}},
 			},
-			AuthModes: []commonv1alpha1.AuthMode{{Name: "APIKey"}},
+			AuthModes: []commonv1.AuthMode{{Name: "APIKey"}},
 		},
 	}
 }
@@ -51,8 +51,8 @@ func monConnectionClass() *monitoringv1alpha1.MonitoringClass {
 func connectionObjects(objs ...client.Object) []client.Object {
 	return append(objs,
 		monConnectionClass(),
-		monDestination("releem", "releem", "", commonv1alpha1.Authentication{Mode: "APIKey"}),
-		monBinding("releem", "releem", "releem", corev1alpha1.MonitoringExecutionModeExtensionManaged, true, ""),
+		monDestination("releem", "releem", "", commonv1.Authentication{Mode: "APIKey"}),
+		monBinding("releem", "releem", "releem", oecorev1.MonitoringExecutionModeExtensionManaged, true, ""),
 	)
 }
 
@@ -73,7 +73,7 @@ func mirrorSecret(t *testing.T, c *controller.Context) (*corev1.Secret, bool) {
 
 func TestSyncMonitorCredentialMirrorsTheOperatorMonitorUser(t *testing.T) {
 	t.Parallel()
-	c := monitoringContext(t, []corev1alpha1.InstanceMonitoringDestination{monEntry("releem", "releem")},
+	c := monitoringContext(t, []oecorev1.InstanceMonitoringDestination{monEntry("releem", "releem")},
 		connectionObjects(usersSecret("monitor-pass"))...)
 
 	require.NoError(t, syncMonitorCredential(c, monTestUsersSecret))
@@ -81,8 +81,8 @@ func TestSyncMonitorCredentialMirrorsTheOperatorMonitorUser(t *testing.T) {
 	s, ok := mirrorSecret(t, c)
 	require.True(t, ok)
 	assert.Equal(t, corev1.SecretTypeBasicAuth, s.Type)
-	assert.Equal(t, "monitor", string(s.Data[corev1alpha1.CredentialSecretKeyUsername]))
-	assert.Equal(t, "monitor-pass", string(s.Data[corev1alpha1.CredentialSecretKeyPassword]))
+	assert.Equal(t, "monitor", string(s.Data[oecorev1.CredentialSecretKeyUsername]))
+	assert.Equal(t, "monitor-pass", string(s.Data[oecorev1.CredentialSecretKeyPassword]))
 	assert.NotContains(t, s.Data, "root", "only the monitor user leaves the users Secret")
 	assert.True(t, metav1.IsControlledBy(s, c.Instance()), "the runtime publishes only Instance-owned credentials")
 }
@@ -91,19 +91,19 @@ func TestSyncMonitorCredentialFollowsARotatedPassword(t *testing.T) {
 	t.Parallel()
 	// The mirror an earlier Sync applied, so the Instance controls it.
 	stale := monControlled(monSecret("db-monitoring-monitor", map[string]string{"username": "monitor", "password": "old"}))
-	c := monitoringContext(t, []corev1alpha1.InstanceMonitoringDestination{monEntry("releem", "releem")},
+	c := monitoringContext(t, []oecorev1.InstanceMonitoringDestination{monEntry("releem", "releem")},
 		connectionObjects(usersSecret("new"), stale)...)
 
 	require.NoError(t, syncMonitorCredential(c, monTestUsersSecret))
 
 	s, ok := mirrorSecret(t, c)
 	require.True(t, ok)
-	assert.Equal(t, "new", string(s.Data[corev1alpha1.CredentialSecretKeyPassword]))
+	assert.Equal(t, "new", string(s.Data[oecorev1.CredentialSecretKeyPassword]))
 }
 
 func TestSyncMonitorCredentialWaitsForTheUsersSecret(t *testing.T) {
 	t.Parallel()
-	c := monitoringContext(t, []corev1alpha1.InstanceMonitoringDestination{monEntry("releem", "releem")}, connectionObjects()...)
+	c := monitoringContext(t, []oecorev1.InstanceMonitoringDestination{monEntry("releem", "releem")}, connectionObjects()...)
 
 	require.NoError(t, syncMonitorCredential(c, monTestUsersSecret))
 
@@ -137,17 +137,17 @@ func TestMonitorConnectionSources(t *testing.T) {
 		parameters string
 		pxc        *pxcv1.PerconaXtraDBCluster
 		objs       []client.Object
-		wantTLS    *corev1alpha1.ConnectionTLS
+		wantTLS    *oecorev1.ConnectionTLS
 		wantNone   bool
 	}{
 		{
 			name: "TLS accepted by default", pxc: monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, false), objs: []client.Object{mirror()},
-			wantTLS: &corev1alpha1.ConnectionTLS{CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{Name: "db-ssl", Key: "ca.crt"}}},
+			wantTLS: &oecorev1.ConnectionTLS{CA: &commonv1.CABundleSource{SecretKeyRef: &commonv1.SecretKeyRef{Name: "db-ssl", Key: "ca.crt"}}},
 		},
 		{
 			name: "TLS required", parameters: `{"tls":{"mode":"requireTLS"}}`,
 			pxc: monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, false), objs: []client.Object{mirror()},
-			wantTLS: &corev1alpha1.ConnectionTLS{Required: true, CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{Name: "db-ssl", Key: "ca.crt"}}},
+			wantTLS: &oecorev1.ConnectionTLS{Mode: oecorev1.ConnectionTLSRequired, CA: &commonv1.CABundleSource{SecretKeyRef: &commonv1.SecretKeyRef{Name: "db-ssl", Key: "ca.crt"}}},
 		},
 		{name: "no mirror", pxc: monLivePXC(pxcv1.AppStateReady, common.ProxyTypeHAProxy, false, false), wantNone: true},
 		{name: "no ready node", pxc: monLivePXC(pxcv1.AppStateInit, common.ProxyTypeHAProxy, false, false), objs: []client.Object{mirror()}, wantNone: true},
@@ -168,16 +168,16 @@ func TestMonitorConnectionSources(t *testing.T) {
 				assert.Empty(t, connections)
 				return
 			}
-			assert.Equal(t, []corev1alpha1.MonitoringCredential{{
-				Profile: corev1alpha1.CredentialProfileMonitor, SecretRef: commonv1alpha1.SecretRef{Name: "db-monitoring-monitor"},
+			assert.Equal(t, []oecorev1.MonitoringCredential{{
+				Profile: oecorev1.CredentialProfileMonitor, SecretRef: commonv1.SecretRef{Name: "db-monitoring-monitor"},
 			}}, credentials)
-			assert.Equal(t, []corev1alpha1.ConnectionEndpoint{{
+			assert.Equal(t, []oecorev1.ConnectionEndpoint{{
 				Component:   common.ComponentEngine,
 				PodSelector: map[string]string{controller.InstanceLabel: monTestInstance, controller.ComponentLabel: common.ComponentEngine},
 				Container:   "pxc",
 				Port:        intstr.FromString("mysql"),
 				TLS:         tt.wantTLS,
-				Auth:        &corev1alpha1.MetricsEndpointAuth{CredentialProfile: corev1alpha1.CredentialProfileMonitor},
+				Auth:        &oecorev1.MetricsEndpointAuth{CredentialProfile: oecorev1.CredentialProfileMonitor},
 			}}, connections)
 		})
 	}

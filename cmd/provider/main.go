@@ -21,7 +21,7 @@ import (
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
-	"github.com/openeverest/openeverest/v2/provider-runtime/reconciler"
+	"github.com/openeverest/openeverest/provider-runtime/v2/reconciler"
 
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/provider"
 )
@@ -35,7 +35,7 @@ func main() {
 	l := ctrl.Log.WithName("setup")
 	ctx := ctrl.SetupSignalHandler()
 
-	provider := provider.NewPXCProviderInterface()
+	pxc := provider.NewPXCProviderInterface()
 
 	opts := []reconciler.ReconcilerOption{
 		// Serve the health and readiness probes.
@@ -45,7 +45,7 @@ func main() {
 		opts = append(opts, reconciler.WithAdmission())
 	}
 
-	r, err := reconciler.New(ctx, provider, opts...)
+	r, err := reconciler.New(ctx, pxc, opts...)
 
 	if err != nil {
 		l.Error(err, "unable to create reconciler")
@@ -53,9 +53,17 @@ func main() {
 	}
 
 	// Inject the manager's client so backup imports can read the
-	// BackupStorage credentials.
+	// BackupStorage credentials, and Validate the PerconaXtraDBCluster an
+	// Instance adopts.
 	// TODO: change the way manager is configured so injection is not necessary.
-	provider.SetClient(r.GetManager().GetClient())
+	pxc.SetClient(r.GetManager().GetClient())
+
+	// Remove the webhook configuration an earlier release let the operator
+	// register, which outlives an uninstall.
+	if err := r.GetManager().Add(provider.OperatorWebhookCleanup(r.GetManager())); err != nil {
+		l.Error(err, "unable to add the operator webhook cleanup")
+		os.Exit(1)
+	}
 
 	if err := r.Start(ctx); err != nil {
 		l.Error(err, "unable to start reconciler")

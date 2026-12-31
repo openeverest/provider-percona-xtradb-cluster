@@ -1,4 +1,4 @@
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-pxc-cluster
@@ -19,13 +19,12 @@ spec:
       storage:
         size: 25Gi
       service:
-        serviceType: LoadBalancer
+        type: LoadBalancer
         annotations:
           test-annotation: "test-value"
-        loadBalancerService:
-          sourceRanges:
-            - "10.0.0.0/8"
-            - "192.168.1.100"
+        loadBalancerSourceRanges:
+          - "10.0.0.0/8"
+          - "192.168.1.100"
     proxy:
       type: haproxy
       replicas: 1

@@ -17,12 +17,14 @@ package provider
 import (
 	"context"
 	"fmt"
+	"maps"
 	"testing"
+	"time"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
@@ -50,22 +52,28 @@ const (
 // statusContext builds a context for an Instance named my-pxc and seeds the
 // cluster with objs, plus the users Secret the connection details are read
 // from.
-func statusContext(t *testing.T, spec corev1alpha1.InstanceSpec, objs ...client.Object) *controller.Context {
+func statusContext(t *testing.T, spec oecorev1.InstanceSpec, objs ...client.Object) *controller.Context {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, appsv1.AddToScheme(scheme))
 	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
 
-	in := &corev1alpha1.Instance{
+	// The size every cluster fixture provisions, as a new Instance must set.
+	if engine, ok := spec.Components[common.ComponentEngine]; ok && engine.Storage == nil {
+		engine.Storage = &oecorev1.Storage{Size: resource.MustParse("20Gi")}
+		spec.Components = maps.Clone(spec.Components)
+		spec.Components[common.ComponentEngine] = engine
+	}
+	in := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: statusTestName, Namespace: statusTestNamespace},
 		Spec:       spec,
 	}
 	users := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "everest-secrets-" + statusTestName, Namespace: statusTestNamespace},
+		ObjectMeta: metav1.ObjectMeta{Name: statusTestName + "-credentials", Namespace: statusTestNamespace},
 		Data:       map[string][]byte{"root": []byte("secret")},
 	}
 
@@ -152,11 +160,25 @@ func nodes(change func(*pxcv1.AppStatus)) func(*pxcv1.PerconaXtraDBCluster) {
 }
 
 // failing puts the cluster in the state the operator leaves it in when a pass
-// over it fails: the error comes after what its last complete pass said
-// about the pods.
+// over it has just failed: the error comes after what its last complete pass
+// said about the pods.
 func failing(message string) func(*pxcv1.PerconaXtraDBCluster) {
+	return failingFor(message, 0)
+}
+
+// failingFor puts the cluster in the state the operator leaves it in when its
+// passes over it have been failing for d: it stamps an error condition with
+// the time of the first failing pass, and records that pass's error.
+func failingFor(message string, d time.Duration) func(*pxcv1.PerconaXtraDBCluster) {
 	return func(pxc *pxcv1.PerconaXtraDBCluster) {
 		pxc.Status.Status = pxcv1.AppStateError
+		pxc.Status.Conditions = append(pxc.Status.Conditions, pxcv1.ClusterCondition{
+			Type:               pxcv1.AppStateError,
+			Status:             pxcv1.ConditionTrue,
+			Reason:             "ErrorReconcile",
+			Message:            message,
+			LastTransitionTime: metav1.NewTime(time.Now().Add(-d).Truncate(time.Second)),
+		})
 		pxc.Status.Messages = append(pxc.Status.Messages, "Error: "+message)
 	}
 }
@@ -215,11 +237,11 @@ func haproxySet(changes ...func(*appsv1.StatefulSet)) *appsv1.StatefulSet {
 	}}, changes...)...)
 }
 
-func restoreInState(name string, state backupv1alpha1.RestoreState) *backupv1alpha1.Restore {
-	return &backupv1alpha1.Restore{
+func restoreInState(name string, state backupv1.RestoreState) *backupv1.Restore {
+	return &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: statusTestNamespace},
-		Spec:       backupv1alpha1.RestoreSpec{InstanceRef: commonv1alpha1.ObjectRef{Name: statusTestName}},
-		Status:     backupv1alpha1.RestoreStatus{State: state},
+		Spec:       backupv1.RestoreSpec{InstanceRef: commonv1.ObjectRef{Name: statusTestName}},
+		Status:     backupv1.RestoreStatus{State: state},
 	}
 }
 
@@ -234,14 +256,14 @@ func operatorRestoreInState(name, cluster string, state pxcv1.RestoreState) *pxc
 func TestStatus(t *testing.T) {
 	t.Parallel()
 
-	seededSpec := corev1alpha1.InstanceSpec{DataSource: &backupv1alpha1.DataSource{
-		Type:   backupv1alpha1.DataSourceTypeBackup,
-		Backup: &backupv1alpha1.DataSourceBackup{BackupRef: commonv1alpha1.ObjectRef{Name: "nightly"}},
+	seededSpec := oecorev1.InstanceSpec{DataSource: &backupv1.DataSource{
+		Type:   backupv1.DataSourceTypeBackup,
+		Backup: &backupv1.DataSourceBackup{BackupRef: commonv1.ObjectRef{Name: "nightly"}},
 	}}
 
 	tests := []struct {
 		name string
-		spec corev1alpha1.InstanceSpec
+		spec oecorev1.InstanceSpec
 		// cluster is the PerconaXtraDBCluster object; nil when it does not
 		// exist.
 		cluster *pxcv1.PerconaXtraDBCluster
@@ -443,12 +465,78 @@ func TestStatus(t *testing.T) {
 			available: controller.Available,
 		},
 		{
+			name: "an exec into a binlog collector pod that is being replaced fails the operator's pass",
+			cluster: readyCluster(failing("exec binlog collector pod my-pxc-pitr-58c9747c5c-67bdw: " +
+				`failed to execute command in pod: unable to upgrade connection: container not found ("pitr")`)),
+			message:   "Waiting for the binlog collector to restart",
+			available: controller.Available,
+		},
+		{
+			name: "an exec into the binlog collector pod that fails otherwise is an error",
+			cluster: readyCluster(failing("exec binlog collector pod my-pxc-pitr-58c9747c5c-67bdw: " +
+				`failed to execute command in pod: pods "my-pxc-pitr-58c9747c5c-67bdw" is forbidden`)),
+			message:   "The operator reports an error: exec binlog collector pod",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  oecorev1.ReasonEngineError,
+				Message: "is forbidden",
+			}},
+		},
+		{
+			name: "HAProxy being replaced refuses the smart update's connection",
+			cluster: readyCluster(failing("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"dial tcp 10.96.110.223:3306: connect: connection refused")),
+			message:   "Waiting for the proxy pods to restart",
+			available: controller.Available,
+		},
+		{
+			name: "ProxySQL being replaced leaves the smart update no address to connect to",
+			cluster: readyCluster(proxySQLCluster, failing("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"dial tcp: lookup my-pxc-proxysql-unready.db on 10.96.0.10:53: no such host")),
+			sets:      []*appsv1.StatefulSet{rolledOut("pxc"), rolledOut("proxysql")},
+			message:   "Waiting for the proxy pods to restart",
+			available: controller.Available,
+		},
+		{
+			name: "a proxy that rejects the operator's credentials is no restart",
+			cluster: readyCluster(failing("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"Error 1045 (28000): Access denied for user 'monitor'@'10.42.0.12' (using password: YES)")),
+			message:   "The operator reports an error",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  reasonAuthenticationFailed,
+				Message: "Access denied for user 'monitor'",
+			}},
+		},
+		{
+			name: "a refused connection to a PXC node is an error",
+			cluster: readyCluster(failing("manage sys users: get pxc users: connect to pxc: " +
+				"dial tcp 10.42.0.15:33062: connect: connection refused")),
+			message:   "The operator reports an error: manage sys users",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  oecorev1.ReasonEngineError,
+				Message: "connect: connection refused",
+			}},
+		},
+		{
+			name: "an error that is usually no failure is one once it lasts",
+			cluster: readyCluster(failingFor("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"dial tcp 10.96.110.223:3306: connect: connection refused", transientErrorLimit+time.Minute)),
+			message:   "The operator reports an error: pxc upgrade error",
+			available: controller.Available,
+			problems: []controller.Problem{{
+				Reason:  oecorev1.ReasonEngineError,
+				Message: "connect: connection refused",
+			}},
+		},
+		{
 			name:      "upstream error",
 			cluster:   readyCluster(failing("PXC service upgrade error: create service: services is forbidden")),
 			message:   "The operator reports an error: PXC service upgrade error",
 			available: controller.Available,
 			problems: []controller.Problem{{
-				Reason:  corev1alpha1.ReasonEngineError,
+				Reason:  oecorev1.ReasonEngineError,
 				Message: "PXC service upgrade error: create service: services is forbidden",
 			}},
 		},
@@ -460,7 +548,7 @@ func TestStatus(t *testing.T) {
 			message:   "The operator reports an error: failed to deploy pxc",
 			available: controller.Available,
 			problems: []controller.Problem{{
-				Reason:  corev1alpha1.ReasonEngineError,
+				Reason:  oecorev1.ReasonEngineError,
 				Message: "failed to deploy pxc: updatePod for pxc: reconcile config: get configmap: timeout",
 			}},
 		},
@@ -508,7 +596,7 @@ func TestStatus(t *testing.T) {
 			message:   "The operator reports an error",
 			available: controller.Available,
 			problems: []controller.Problem{{
-				Reason:  corev1alpha1.ReasonStorageResizeFailed,
+				Reason:  oecorev1.ReasonStorageResizeFailed,
 				Message: "pvc resize failed: VolumeResizeFailed",
 			}},
 		},
@@ -518,7 +606,7 @@ func TestStatus(t *testing.T) {
 			message:   "The operator reports an error",
 			available: controller.Available,
 			problems: []controller.Problem{{
-				Reason:  corev1alpha1.ReasonCrashLoopBackOff,
+				Reason:  oecorev1.ReasonCrashLoopBackOff,
 				Message: "pod my-pxc-pxc-2 is in CrashLoopBackOff state",
 			}},
 		},
@@ -561,7 +649,7 @@ func TestStatus(t *testing.T) {
 			// pausing the cluster: the operator never clears spec.pause on
 			// failure, and RestoreFailed is not a running restore, so
 			// nothing else would explain the pause.
-			name: "paused by a restore whose prepare job failed",
+			name:    "paused by a restore whose prepare job failed",
 			cluster: readyCluster(paused),
 			others: []client.Object{
 				operatorRestoreInState(statusTestName, statusTestName, pxcv1.RestoreFailed),
@@ -602,7 +690,7 @@ func TestStatus(t *testing.T) {
 			name:             "a restore running",
 			cluster:          readyCluster(paused),
 			sets:             []*appsv1.StatefulSet{},
-			others:           []client.Object{restoreInState("nightly", backupv1alpha1.RestoreStateRunning)},
+			others:           []client.Object{restoreInState("nightly", backupv1.RestoreStateRunning)},
 			message:          "Restore nightly is running",
 			available:        controller.Unavailable,
 			availableReason:  reasonRestoring,
@@ -613,7 +701,7 @@ func TestStatus(t *testing.T) {
 			name: "a restore running while the operator cannot reach the nodes",
 			cluster: readyCluster(failing("manage sys users: get pxc users: connect to pxc: dial tcp: connection refused"),
 				func(pxc *pxcv1.PerconaXtraDBCluster) { pxc.Spec.Pause = true }),
-			others:          []client.Object{restoreInState("nightly", backupv1alpha1.RestoreStatePending)},
+			others:          []client.Object{restoreInState("nightly", backupv1.RestoreStatePending)},
 			message:         "Restore nightly is running",
 			available:       controller.Unavailable,
 			availableReason: reasonRestoring,
@@ -623,8 +711,8 @@ func TestStatus(t *testing.T) {
 			name:    "restores that have ended",
 			cluster: readyCluster(),
 			others: []client.Object{
-				restoreInState("nightly", backupv1alpha1.RestoreStateSucceeded),
-				restoreInState("weekly", backupv1alpha1.RestoreStateFailed),
+				restoreInState("nightly", backupv1.RestoreStateSucceeded),
+				restoreInState("weekly", backupv1.RestoreStateFailed),
 				operatorRestoreInState("nightly", statusTestName, pxcv1.RestoreSucceeded),
 				operatorRestoreInState("weekly", statusTestName, pxcv1.RestoreFailed),
 			},
@@ -658,7 +746,7 @@ func TestStatus(t *testing.T) {
 			spec:            seededSpec,
 			cluster:         readyCluster(paused),
 			sets:            []*appsv1.StatefulSet{},
-			others:          []client.Object{restoreInState("my-pxc-datasource", backupv1alpha1.RestoreStateRunning)},
+			others:          []client.Object{restoreInState("my-pxc-datasource", backupv1.RestoreStateRunning)},
 			message:         "Restore my-pxc-datasource is loading the data source",
 			available:       controller.Unavailable,
 			availableReason: reasonRestoring,
@@ -667,7 +755,7 @@ func TestStatus(t *testing.T) {
 			name:      "a new instance that has been seeded",
 			spec:      seededSpec,
 			cluster:   readyCluster(),
-			others:    []client.Object{restoreInState("my-pxc-datasource", backupv1alpha1.RestoreStateSucceeded)},
+			others:    []client.Object{restoreInState("my-pxc-datasource", backupv1.RestoreStateSucceeded)},
 			converged: true,
 			available: controller.Available,
 		},
@@ -799,8 +887,8 @@ func TestStatusWithoutUsersSecret(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := statusContext(t, corev1alpha1.InstanceSpec{}, tt.cluster, rolledOut("pxc"), haproxySet())
-			users := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "everest-secrets-" + statusTestName, Namespace: statusTestNamespace}}
+			c := statusContext(t, oecorev1.InstanceSpec{}, tt.cluster, rolledOut("pxc"), haproxySet())
+			users := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: statusTestName + "-credentials", Namespace: statusTestNamespace}}
 			require.NoError(t, c.Client().Delete(context.Background(), users))
 
 			got, err := StatusPXC(c)
@@ -812,6 +900,135 @@ func TestStatusWithoutUsersSecret(t *testing.T) {
 			assert.True(t, got.ConnectionDetails.IsEmpty())
 		})
 	}
+}
+
+// TestUpstreamErrorTransience covers which operator errors are no failure,
+// and for how long.
+func TestUpstreamErrorTransience(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 24, 12, 0, 0, 0, time.UTC)
+	const (
+		collectorExec = "exec binlog collector pod my-pxc-pitr-79c8f8b4d8-xfw5b: failed to execute command in pod: " +
+			`unable to upgrade connection: container not found ("pitr")`
+		haproxyRefused = "pxc upgrade error: smart update: get primary pod: failed to get proxy connection: " +
+			"dial tcp 10.96.110.223:3306: connect: connection refused"
+		proxySQLUnresolved = "pxc upgrade error: smart update: get primary pod: failed to get proxy connection: " +
+			"dial tcp: lookup my-pxc-proxysql-unready.db on 10.96.0.10:53: no such host"
+		podWaitLimit = "pxc upgrade error: smart update: failed to apply changes: failed to wait pod: reach pod wait limit"
+		conflict     = `reconcile users: update internal secret: Operation cannot be fulfilled on secrets "internal-my-pxc"`
+	)
+	// erroring returns a cluster whose passes have failed with message since
+	// the given time, as the operator records it.
+	erroring := func(message string, since time.Time) *pxcv1.PerconaXtraDBCluster {
+		return readyCluster(func(pxc *pxcv1.PerconaXtraDBCluster) {
+			pxc.Status.Status = pxcv1.AppStateError
+			pxc.Status.Conditions = append(pxc.Status.Conditions, pxcv1.ClusterCondition{
+				Type:               pxcv1.AppStateError,
+				Status:             pxcv1.ConditionTrue,
+				LastTransitionTime: metav1.NewTime(since),
+			})
+			pxc.Status.Messages = []string{"Error: " + message}
+		})
+	}
+
+	tests := []struct {
+		name    string
+		cluster *pxcv1.PerconaXtraDBCluster
+		// wait is what the cluster waits for; "" when the error is a
+		// failure, which every error here reports as EngineError.
+		wait string
+	}{
+		{name: "binlog collector being replaced", cluster: erroring(collectorExec, now.Add(-time.Minute)), wait: "Waiting for the binlog collector to restart"},
+		{name: "HAProxy being replaced", cluster: erroring(haproxyRefused, now.Add(-time.Minute)), wait: "Waiting for the proxy pods to restart"},
+		{name: "ProxySQL being replaced", cluster: erroring(proxySQLUnresolved, now.Add(-time.Minute)), wait: "Waiting for the proxy pods to restart"},
+		{name: "pod wait limit", cluster: erroring(podWaitLimit, now.Add(-time.Minute)), wait: "Waiting for a pod to restart"},
+		{name: "write conflict", cluster: erroring(conflict, now.Add(-time.Minute)), wait: "Waiting for the operator to retry a conflicting write"},
+		{
+			name:    "just within the limit",
+			cluster: erroring(collectorExec, now.Add(-transientErrorLimit+time.Second)),
+			wait:    "Waiting for the binlog collector to restart",
+		},
+		{name: "binlog collector error that lasts", cluster: erroring(collectorExec, now.Add(-transientErrorLimit))},
+		{name: "HAProxy error that lasts", cluster: erroring(haproxyRefused, now.Add(-transientErrorLimit-time.Hour))},
+		{name: "ProxySQL error that lasts", cluster: erroring(proxySQLUnresolved, now.Add(-transientErrorLimit))},
+		{name: "pod wait limit that lasts", cluster: erroring(podWaitLimit, now.Add(-transientErrorLimit))},
+		{name: "write conflict that lasts", cluster: erroring(conflict, now.Add(-transientErrorLimit))},
+		{
+			name: "an error the operator does not date",
+			cluster: readyCluster(func(pxc *pxcv1.PerconaXtraDBCluster) {
+				pxc.Status.Status = pxcv1.AppStateError
+				pxc.Status.Conditions = nil
+				pxc.Status.Messages = []string{"Error: " + collectorExec}
+			}),
+			wait: "Waiting for the binlog collector to restart",
+		},
+		{
+			name: "an error condition from an earlier run of failing passes does not date the error",
+			cluster: readyCluster(func(pxc *pxcv1.PerconaXtraDBCluster) {
+				pxc.Status.Status = pxcv1.AppStateError
+				pxc.Status.Conditions = []pxcv1.ClusterCondition{
+					{Type: pxcv1.AppStateError, Status: pxcv1.ConditionTrue, LastTransitionTime: metav1.NewTime(now.Add(-time.Hour))},
+					{Type: pxcv1.AppStateReady, Status: pxcv1.ConditionTrue, LastTransitionTime: metav1.NewTime(now.Add(-30 * time.Minute))},
+				}
+				pxc.Status.Messages = []string{"Error: " + collectorExec}
+			}),
+			wait: "Waiting for the binlog collector to restart",
+		},
+		{
+			name: "exec into the collector refused",
+			cluster: erroring("exec binlog collector pod my-pxc-pitr-79c8f8b4d8-xfw5b: failed to execute command in pod: "+
+				`pods "my-pxc-pitr-79c8f8b4d8-xfw5b" is forbidden`, now.Add(-time.Minute)),
+		},
+		{
+			name:    "container not found outside the binlog collector",
+			cluster: erroring(`reconcile users: exec my-pxc-pxc-0: container not found ("pxc")`, now.Add(-time.Minute)),
+		},
+		{
+			name: "proxy connection failing otherwise",
+			cluster: erroring("pxc upgrade error: smart update: get primary pod: failed to get proxy connection: "+
+				"dial tcp 10.96.110.223:3306: i/o timeout", now.Add(-time.Minute)),
+		},
+		{
+			name: "connection refused outside the proxy connection",
+			cluster: erroring("manage sys users: get pxc users: connect to pxc: dial tcp 10.42.0.15:33062: connect: connection refused",
+				now.Add(-time.Minute)),
+		},
+		{
+			name: "no such host outside the proxy connection",
+			cluster: erroring("reconcile backups: get storage: dial tcp: lookup minio.db on 10.96.0.10:53: no such host",
+				now.Add(-time.Minute)),
+		},
+		{name: "unrelated error", cluster: erroring("PXC service upgrade error: create service: services is forbidden", now.Add(-time.Minute))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			message, wait := upstreamError(tt.cluster, now)
+			require.NotEmpty(t, message)
+			assert.Equal(t, tt.wait, wait)
+
+			got := observe(tt.cluster, nil, nil, "", now)
+			if tt.wait != "" {
+				assert.Empty(t, got.Problems)
+				assert.Equal(t, tt.wait, got.Message)
+				return
+			}
+			require.Len(t, got.Problems, 1)
+			assert.Equal(t, oecorev1.ReasonEngineError, got.Problems[0].Reason)
+			assert.Equal(t, message, got.Problems[0].Message)
+			assert.Equal(t, "The operator reports an error: "+message, got.Message)
+		})
+	}
+}
+
+func TestUpstreamErrorNone(t *testing.T) {
+	t.Parallel()
+
+	message, wait := upstreamError(readyCluster(), time.Now())
+	assert.Empty(t, message)
+	assert.Empty(t, wait)
 }
 
 func TestUpstreamErrorReason(t *testing.T) {
@@ -827,14 +1044,14 @@ func TestUpstreamErrorReason(t *testing.T) {
 		"requested storage (10Gi) is less than actual storage (20Gi)":                                              reasonConfigurationRejected,
 		"create ssl internally: create CA certificate: key too short":                                              reasonTLSCertificatesNotReady,
 		`create ssl with cert manager timeout: can't get tls certificates from certmanager, [my-pxc-ssl]`:          reasonTLSCertificatesNotReady,
-		"datadir-my-pxc-pxc-1 pvc resize failed: ExceededQuota: PVC resize failed":                                 corev1alpha1.ReasonStorageQuotaExceeded,
-		"datadir-my-pxc-pxc-1 pvc resize failed: StorageClassNotSupportResize: PVC resize failed":                  corev1alpha1.ReasonStorageResizeFailed,
-		"smart update: failed to apply changes: failed to wait pod: pod my-pxc-pxc-1 is in CrashLoopBackOff state": corev1alpha1.ReasonCrashLoopBackOff,
-		"smart update: failed to apply changes: failed to wait pod: pod my-pxc-pxc-1 is in ErrImagePull state":     corev1alpha1.ReasonImagePullBackOff,
-		"smart update: failed to apply changes: failed to wait pod: pod my-pxc-pxc-1 is in ImagePullBackOff state": corev1alpha1.ReasonImagePullBackOff,
-		"smart update: failed to apply changes: failed to wait pod: pod my-pxc-pxc-1 is not scheduled: 0/3 nodes":  corev1alpha1.ReasonUnschedulable,
-		"reconcile backups: create cronjob: forbidden":                                                             corev1alpha1.ReasonEngineError,
-		"": corev1alpha1.ReasonEngineError,
+		"datadir-my-pxc-pxc-1 pvc resize failed: ExceededQuota: PVC resize failed":                                 oecorev1.ReasonStorageQuotaExceeded,
+		"datadir-my-pxc-pxc-1 pvc resize failed: StorageClassNotSupportResize: PVC resize failed":                  oecorev1.ReasonStorageResizeFailed,
+		"smart update: failed to apply changes: failed to wait pod: pod my-pxc-pxc-1 is in CrashLoopBackOff state": oecorev1.ReasonCrashLoopBackOff,
+		"smart update: failed to apply changes: failed to wait pod: pod my-pxc-pxc-1 is in ErrImagePull state":     oecorev1.ReasonImagePullBackOff,
+		"smart update: failed to apply changes: failed to wait pod: pod my-pxc-pxc-1 is in ImagePullBackOff state": oecorev1.ReasonImagePullBackOff,
+		"smart update: failed to apply changes: failed to wait pod: pod my-pxc-pxc-1 is not scheduled: 0/3 nodes":  oecorev1.ReasonUnschedulable,
+		"reconcile backups: create cronjob: forbidden":                                                             oecorev1.ReasonEngineError,
+		"": oecorev1.ReasonEngineError,
 	}
 	for message, want := range tests {
 		t.Run(want+"/"+message, func(t *testing.T) {
@@ -959,13 +1176,13 @@ func TestStatusDesiredReplicas(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		spec    corev1alpha1.InstanceSpec
+		spec    oecorev1.InstanceSpec
 		cluster *pxcv1.PerconaXtraDBCluster
 		want    map[string]int32
 	}{
 		{
 			name: "replicas unset",
-			spec: corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+			spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {},
 				common.ComponentProxy:  {Type: common.ProxyTypeHAProxy},
 				common.ComponentBackup: {},
@@ -975,7 +1192,7 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "scaling from 3 to 5 nodes and from 2 to 3 proxies",
-			spec: corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+			spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {Replicas: ptrTo(int32(5))},
 				common.ComponentProxy:  {Type: common.ProxyTypeProxySQL, Replicas: ptrTo(int32(3))},
 			}},
@@ -984,7 +1201,7 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "single node",
-			spec: corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+			spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {Replicas: ptrTo(int32(1))},
 				common.ComponentProxy:  {Type: common.ProxyTypeHAProxy, Replicas: ptrTo(int32(1))},
 			}},
@@ -993,7 +1210,7 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "no proxy component",
-			spec: corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+			spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {},
 			}},
 			cluster: readyCluster(),
@@ -1001,7 +1218,7 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "paused on the PerconaXtraDBCluster object",
-			spec: corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+			spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {},
 				common.ComponentProxy:  {Type: common.ProxyTypeHAProxy},
 			}},
@@ -1010,7 +1227,7 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "resized by a point-in-time restore",
-			spec: corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+			spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {},
 				common.ComponentProxy:  {Type: common.ProxyTypeHAProxy},
 			}},
@@ -1024,7 +1241,7 @@ func TestStatusDesiredReplicas(t *testing.T) {
 		},
 		{
 			name: "PerconaXtraDBCluster object not created yet",
-			spec: corev1alpha1.InstanceSpec{Components: map[string]corev1alpha1.ComponentSpec{
+			spec: oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
 				common.ComponentEngine: {Replicas: ptrTo(int32(5))},
 				common.ComponentProxy:  {Type: common.ProxyTypeHAProxy},
 			}},
@@ -1057,6 +1274,110 @@ func TestStatusDesiredReplicas(t *testing.T) {
 			if want, ok := tt.want[common.ComponentProxy]; ok {
 				assert.Equal(t, want, proxyReplicas(c))
 			}
+		})
+	}
+}
+
+// TestStatusLegacyWithoutSize checks that a legacy Instance without an engine
+// storage size reports no problem: it stays Ready, and Validate warns.
+func TestStatusLegacyWithoutSize(t *testing.T) {
+	t.Parallel()
+
+	cluster := readyCluster()
+	spec := oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
+		common.ComponentEngine: {Storage: &oecorev1.Storage{}},
+		common.ComponentProxy:  {},
+	}}
+	got, err := StatusPXC(statusContext(t, spec, cluster, rolledOut("pxc"), haproxySet()))
+	require.NoError(t, err)
+
+	assert.Empty(t, got.Problems)
+	assert.Equal(t, controller.Available, got.Available)
+}
+
+// withDatadir gives a StatefulSet a datadir volume claim template of size.
+func withDatadir(size string) func(*appsv1.StatefulSet) {
+	return func(set *appsv1.StatefulSet) {
+		set.Spec.VolumeClaimTemplates = []corev1.PersistentVolumeClaim{{
+			ObjectMeta: metav1.ObjectMeta{Name: "datadir"},
+			Spec: corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)},
+			}},
+		}}
+	}
+}
+
+// TestStatusStorageSize covers the size the provider reports the volumes of
+// the PXC nodes have: the size in the PXC StatefulSet's volume claim
+// template, whatever the Instance or the PerconaXtraDBCluster asks for.
+func TestStatusStorageSize(t *testing.T) {
+	t.Parallel()
+
+	engine := func(size string) oecorev1.ComponentSpec {
+		if size == "" {
+			return oecorev1.ComponentSpec{Storage: &oecorev1.Storage{}}
+		}
+		return oecorev1.ComponentSpec{Storage: &oecorev1.Storage{Size: resource.MustParse(size)}}
+	}
+	asking := func(size string) func(*pxcv1.PerconaXtraDBCluster) {
+		return func(pxc *pxcv1.PerconaXtraDBCluster) {
+			pxc.Spec.PXC.VolumeSpec.PersistentVolumeClaim.Resources.Requests[corev1.ResourceStorage] = resource.MustParse(size)
+		}
+	}
+
+	tests := []struct {
+		name   string
+		engine oecorev1.ComponentSpec
+		objs   []client.Object
+		want   string
+	}{
+		{
+			name:   "the provisioned size",
+			engine: engine("20Gi"),
+			objs:   []client.Object{readyCluster(), rolledOut("pxc", withDatadir("20Gi")), haproxySet()},
+			want:   "20Gi",
+		},
+		{
+			name:   "a resize that has not grown every volume yet",
+			engine: engine("30Gi"),
+			objs:   []client.Object{readyCluster(asking("30Gi")), rolledOut("pxc", withDatadir("20Gi")), haproxySet()},
+			want:   "20Gi",
+		},
+		{
+			name:   "a legacy Instance without a size",
+			engine: engine(""),
+			objs:   []client.Object{readyCluster(), rolledOut("pxc", withDatadir("8Gi")), haproxySet()},
+			want:   "8Gi",
+		},
+		{
+			name:   "no PXC StatefulSet yet",
+			engine: engine("20Gi"),
+			objs:   []client.Object{readyCluster()},
+		},
+		{
+			name:   "no PerconaXtraDBCluster object yet",
+			engine: engine("20Gi"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			spec := oecorev1.InstanceSpec{Components: map[string]oecorev1.ComponentSpec{
+				common.ComponentEngine: tt.engine,
+				common.ComponentProxy:  {Type: common.ProxyTypeHAProxy},
+			}}
+			got, err := StatusPXC(statusContext(t, spec, tt.objs...))
+			require.NoError(t, err)
+
+			if tt.want == "" {
+				assert.Empty(t, got.StorageSizes)
+				return
+			}
+			require.Len(t, got.StorageSizes, 1, "only the engine has volumes it reports")
+			assert.Equal(t, common.ComponentEngine, got.StorageSizes[0].Component)
+			assert.Equal(t, 0, got.StorageSizes[0].Size.Cmp(resource.MustParse(tt.want)),
+				"want %s, got %s", tt.want, got.StorageSizes[0].Size.String())
 		})
 	}
 }

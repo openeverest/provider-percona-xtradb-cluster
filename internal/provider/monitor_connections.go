@@ -18,9 +18,9 @@ import (
 	"bytes"
 	"fmt"
 
-	commonv1alpha1 "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	commonv1 "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -82,16 +82,16 @@ func syncMonitorCredential(c *controller.Context, usersSecretName string) error 
 		// The operator generates the users Secret on first reconcile.
 		return nil
 	}
-	if hasMirror && bytes.Equal(mirror.Data[corev1alpha1.CredentialSecretKeyPassword], password) &&
-		string(mirror.Data[corev1alpha1.CredentialSecretKeyUsername]) == operatorMonitorUser {
+	if hasMirror && bytes.Equal(mirror.Data[oecorev1.CredentialSecretKeyPassword], password) &&
+		string(mirror.Data[oecorev1.CredentialSecretKeyUsername]) == operatorMonitorUser {
 		return nil
 	}
 	secret := &corev1.Secret{
 		ObjectMeta: c.ObjectMeta(monitorSecretName(c.Name())),
 		Type:       corev1.SecretTypeBasicAuth,
 		Data: map[string][]byte{
-			corev1alpha1.CredentialSecretKeyUsername: []byte(operatorMonitorUser),
-			corev1alpha1.CredentialSecretKeyPassword: password,
+			oecorev1.CredentialSecretKeyUsername: []byte(operatorMonitorUser),
+			oecorev1.CredentialSecretKeyPassword: password,
 		},
 	}
 	if err := c.Apply(secret); err != nil {
@@ -102,7 +102,7 @@ func syncMonitorCredential(c *controller.Context, usersSecretName string) error 
 
 // monitorConnectionSources returns the monitor credential and the PXC
 // nodes' connection endpoint while the mirror exists and a node is ready.
-func monitorConnectionSources(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster) ([]corev1alpha1.MonitoringCredential, []corev1alpha1.ConnectionEndpoint, error) {
+func monitorConnectionSources(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster) ([]oecorev1.MonitoringCredential, []oecorev1.ConnectionEndpoint, error) {
 	if pxc.Status.PXC.Ready == 0 {
 		return nil, nil, nil
 	}
@@ -110,7 +110,7 @@ func monitorConnectionSources(c *controller.Context, pxc *pxcv1.PerconaXtraDBClu
 	if err != nil || !found {
 		return nil, nil, err
 	}
-	endpoint := corev1alpha1.ConnectionEndpoint{
+	endpoint := oecorev1.ConnectionEndpoint{
 		Component: common.ComponentEngine,
 		PodSelector: map[string]string{
 			controller.InstanceLabel:  c.Name(),
@@ -118,7 +118,7 @@ func monitorConnectionSources(c *controller.Context, pxc *pxcv1.PerconaXtraDBClu
 		},
 		Container: pxcContainerName,
 		Port:      intstr.FromString(mysqlPortName),
-		Auth:      &corev1alpha1.MetricsEndpointAuth{CredentialProfile: corev1alpha1.CredentialProfileMonitor},
+		Auth:      &oecorev1.MetricsEndpointAuth{CredentialProfile: oecorev1.CredentialProfileMonitor},
 	}
 	tls, err := tlsParameters(c.Instance())
 	if err != nil {
@@ -127,17 +127,19 @@ func monitorConnectionSources(c *controller.Context, pxc *pxcv1.PerconaXtraDBClu
 	if tlsEnabled(tls.Mode) {
 		// The server certificates name the Services, so agents verify the
 		// chain only.
-		endpoint.TLS = &corev1alpha1.ConnectionTLS{
-			Required: tls.Mode == definition.TLSModeRequire,
-			CA: &commonv1alpha1.CABundleSource{SecretKeyRef: &commonv1alpha1.SecretKeyRef{
+		endpoint.TLS = &oecorev1.ConnectionTLS{
+			CA: &commonv1.CABundleSource{SecretKeyRef: &commonv1.SecretKeyRef{
 				Name: clientCertificateSecretName(c, tls),
 				Key:  caKey,
 			}},
 		}
+		if tls.Mode == definition.TLSModeRequire {
+			endpoint.TLS.Mode = oecorev1.ConnectionTLSRequired
+		}
 	}
-	credentials := []corev1alpha1.MonitoringCredential{{
-		Profile:   corev1alpha1.CredentialProfileMonitor,
-		SecretRef: commonv1alpha1.SecretRef{Name: monitorSecretName(c.Name())},
+	credentials := []oecorev1.MonitoringCredential{{
+		Profile:   oecorev1.CredentialProfileMonitor,
+		SecretRef: commonv1.SecretRef{Name: monitorSecretName(c.Name())},
 	}}
-	return credentials, []corev1alpha1.ConnectionEndpoint{endpoint}, nil
+	return credentials, []oecorev1.ConnectionEndpoint{endpoint}, nil
 }

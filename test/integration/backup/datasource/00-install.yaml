@@ -7,7 +7,7 @@ data:
   AWS_ACCESS_KEY_ID: dGVzdC1hY2Nlc3Mta2V5
   AWS_SECRET_ACCESS_KEY: dGVzdC1zZWNyZXQta2V5
 ---
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupStorage
 metadata:
   name: test-storage-s3

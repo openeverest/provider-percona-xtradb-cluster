@@ -17,42 +17,13 @@ package provider
 import (
 	"fmt"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
-
-// defaultProxySQLStorageSize is the ProxySQL PVC size when the Instance sets
-// none: the same 2Gi the operator's default custom resource and v1 use.
-const defaultProxySQLStorageSize = "2Gi"
-
-// defaultProxyResources are the CPU and memory requests and limits applied to
-// HAProxy or ProxySQL pods when the Instance sets none, so a proxy is never
-// left unbounded. Fixed, rather than scaled to the engine size as v1 did.
-func defaultProxyResources() corev1.ResourceRequirements {
-	return corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("200m"),
-			corev1.ResourceMemory: resource.MustParse("256Mi"),
-		},
-		Limits: corev1.ResourceList{
-			corev1.ResourceCPU:    resource.MustParse("200m"),
-			corev1.ResourceMemory: resource.MustParse("256Mi"),
-		},
-	}
-}
-
-// proxyResources returns the Instance's resources for the proxy component, or
-// the provider's default when it sets none.
-func proxyResources(proxy corev1alpha1.ComponentSpec) corev1.ResourceRequirements {
-	if proxy.Resources != nil {
-		return *proxy.Resources
-	}
-	return defaultProxyResources()
-}
 
 // proxySQLVolumeSpec returns the VolumeSpec for ProxySQL's pods.
 //
@@ -66,7 +37,7 @@ func proxyResources(proxy corev1alpha1.ComponentSpec) corev1.ResourceRequirement
 // this provider (which always used one) and v1 clusters this provider
 // adopted whose PerconaXtraDBCluster the provider's field manager does not
 // own spec.proxysql.volumeSpec on.
-func proxySQLVolumeSpec(c *controller.Context, proxy corev1alpha1.ComponentSpec, engineStorage *corev1alpha1.Storage) (*pxcv1.VolumeSpec, error) {
+func proxySQLVolumeSpec(c *controller.Context, proxy oecorev1.ComponentSpec, engineStorage *oecorev1.Storage) (*pxcv1.VolumeSpec, error) {
 	current := &pxcv1.PerconaXtraDBCluster{}
 	err := c.Get(current, c.Name())
 	if err != nil && !apierrors.IsNotFound(err) {
@@ -99,7 +70,7 @@ func proxySQLVolumeSpec(c *controller.Context, proxy corev1alpha1.ComponentSpec,
 // ProxySQL from the Instance's requested storage, any existing claim (whose
 // size and storage class can't shrink or change), and the engine's storage
 // class as a fallback for an unset proxy storage class.
-func buildProxySQLPVC(storage *corev1alpha1.Storage, existing *corev1.PersistentVolumeClaimSpec, engineStorageClass *string) *corev1.PersistentVolumeClaimSpec {
+func buildProxySQLPVC(storage *oecorev1.Storage, existing *corev1.PersistentVolumeClaimSpec, engineStorageClass *string) *corev1.PersistentVolumeClaimSpec {
 	pvc := &corev1.PersistentVolumeClaimSpec{}
 	if existing != nil {
 		pvc = existing.DeepCopy()

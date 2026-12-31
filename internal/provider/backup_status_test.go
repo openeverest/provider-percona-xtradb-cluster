@@ -10,7 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 )
 
 var pitrBase = time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC)
@@ -50,7 +50,7 @@ func TestPITRWindow_NoBackups(t *testing.T) {
 
 	got := pitrWindow(nil, nil, nil)
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 	assert.Nil(t, got.EarliestRestorableTime)
 }
@@ -65,7 +65,7 @@ func TestPITRWindow_NoInstanceBaseBackup(t *testing.T) {
 		mkOpBackup("b1", 0, true, false),
 	}, nil, nil)
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 	assert.Nil(t, got.EarliestRestorableTime)
 }
@@ -81,7 +81,7 @@ func TestPITRWindow_NoGapSpansAllBackups(t *testing.T) {
 	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	// Earliest is the oldest backup; latest comes from the newest.
 	assert.Equal(t, pitrBase, got.EarliestRestorableTime.Time)
 	assert.Equal(t, pitrBase.Add(3*time.Hour), got.LatestRestorableTime.Time)
@@ -101,7 +101,7 @@ func TestPITRWindow_TruncatesAtGap(t *testing.T) {
 	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	assert.Equal(t, pitrBase.Add(2*time.Hour), got.EarliestRestorableTime.Time,
 		"earliest must be the oldest backup newer than the gap, not the oldest overall")
 	assert.NotEmpty(t, got.Message, "truncation should be explained")
@@ -117,7 +117,7 @@ func TestPITRWindow_NewestBackupMarkedIsUnavailable(t *testing.T) {
 	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonBinlogGap, got.Reason)
 	assert.Nil(t, got.EarliestRestorableTime)
 	assert.Nil(t, got.LatestRestorableTime)
@@ -150,7 +150,7 @@ func TestPITRWindow_NoRestorableTimeYet(t *testing.T) {
 	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Nil(t, got.LatestRestorableTime)
 }
 
@@ -171,7 +171,7 @@ func TestPITRWindow_ClampsToInstanceBaseAfterAdoption(t *testing.T) {
 	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 	assert.Equal(t, earliestBase.Time, got.EarliestRestorableTime.Time)
 	assert.NotEmpty(t, got.Message)
 }
@@ -188,7 +188,7 @@ func TestPITRWindow_NoInstanceBackupCompletedWithinStream(t *testing.T) {
 	}, &earliestBase, nil)
 
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonNoBackups, got.Reason)
 }
 
@@ -228,7 +228,7 @@ func TestCollectorCrashLoopStatus_CrashLoopBackOff(t *testing.T) {
 
 	got := collectorCrashLoopStatus([]corev1.Pod{mkCollectorPod("pxc-pitr-abc", "CrashLoopBackOff", 3)})
 	require.NotNil(t, got)
-	assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+	assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 	assert.Equal(t, pitrReasonCollectorCrashLooping, got.Reason)
 	assert.Contains(t, got.Message, "pxc-pitr-abc")
 	assert.Contains(t, got.Message, "3 restarts")
@@ -272,7 +272,7 @@ func TestPITRWindow_AfterInPlaceRestore(t *testing.T) {
 		t.Parallel()
 		got := pitrWindow([]pxcv1.PerconaXtraDBClusterBackup{before}, &earliestBase, []metav1.Time{at(time.Hour), at(2 * time.Hour)})
 		require.NotNil(t, got)
-		assert.Equal(t, corev1alpha1.PITRStateUnavailable, got.State)
+		assert.Equal(t, oecorev1.PITRStateUnavailable, got.State)
 		assert.Equal(t, pitrReasonBackupRequired, got.Reason)
 	})
 
@@ -282,7 +282,7 @@ func TestPITRWindow_AfterInPlaceRestore(t *testing.T) {
 			before, mkOpBackup("after", 2*time.Hour, true, false), mkOpBackup("later", 3*time.Hour, true, false),
 		}, &earliestBase, []metav1.Time{at(time.Hour)})
 		require.NotNil(t, got)
-		assert.Equal(t, corev1alpha1.PITRStateAvailable, got.State)
+		assert.Equal(t, oecorev1.PITRStateAvailable, got.State)
 		assert.True(t, got.EarliestRestorableTime.Time.Equal(pitrBase.Add(2*time.Hour)))
 	})
 }

@@ -18,17 +18,17 @@ import (
 	"testing"
 	"time"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func testImport() *backupv1alpha1.BackupImport {
-	return &backupv1alpha1.BackupImport{
+func testImport() *backupv1.BackupImport {
+	return &backupv1.BackupImport{
 		ObjectMeta: metav1.ObjectMeta{Name: "imp", Namespace: "team-a"},
-		Spec: backupv1alpha1.BackupImportSpec{
+		Spec: backupv1.BackupImportSpec{
 			ClassRef:   apicommon.ObjectRef{Name: "pxc"},
 			StorageRef: apicommon.ObjectRef{Name: "my-s3"},
 		},
@@ -62,14 +62,14 @@ func TestDiscoverXtrabackupBackups(t *testing.T) {
 
 		require.Len(t, backups, 1)
 		b := backups[0]
-		assert.Equal(t, backupv1alpha1.BackupOriginTypeExternal, b.Spec.Origin.Type)
+		assert.Equal(t, backupv1.BackupOriginTypeExternal, b.Spec.Origin.Type)
 		assert.Equal(t, "mycluster-2026-10-01-12:00:00-full", b.Spec.Origin.External.Path)
 		assert.Equal(t, metav1.NewTime(started), b.Spec.Origin.External.StartedAt)
 		assert.Equal(t, metav1.NewTime(completed), b.Spec.Origin.External.CompletedAt)
 		assert.Equal(t, "full", b.Spec.Origin.External.SourceMetadata.BackupType)
 		assert.Equal(t, "pxc", b.Spec.ClassRef.Name)
 		assert.Equal(t, "my-s3", b.Spec.StorageRef.Name)
-		assert.Equal(t, backupv1alpha1.BackupDeletionPolicyRetain, b.Spec.DeletionPolicy)
+		assert.Equal(t, backupv1.BackupDeletionPolicyRetain, b.Spec.DeletionPolicy)
 		assert.Equal(t, "team-a", b.Namespace)
 		assert.Equal(t, importBackupName("my-s3", "mycluster-2026-10-01-12:00:00-full"), b.Name)
 	})

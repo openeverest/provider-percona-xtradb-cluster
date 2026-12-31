@@ -1,14 +1,14 @@
 # Core materialises one binding per entry; the pmm one resolves to
 # ProviderManaged and the provider reports it Configured, with an agent that
 # does not verify the PMM server certificate.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
     core.openeverest.io/instance: pxc-bindings
     monitoring.openeverest.io/entry: pmm
   ownerReferences:
-    - apiVersion: core.openeverest.io/v1alpha1
+    - apiVersion: core.openeverest.io/v1
       kind: Instance
       name: pxc-bindings
 spec:
@@ -31,7 +31,7 @@ status:
 # The prometheus entry resolves to ExtensionManaged because pxc and haproxy
 # declare metrics; its Configured condition belongs to the class controller,
 # which is not running here.
-apiVersion: monitoring.openeverest.io/v1alpha1
+apiVersion: monitoring.openeverest.io/v1
 kind: MonitoringBinding
 metadata:
   labels:
@@ -51,7 +51,7 @@ kind: PerconaXtraDBCluster
 metadata:
   name: pxc-bindings
 spec:
-  secretsName: everest-secrets-pxc-bindings
+  secretsName: pxc-bindings-credentials
   # spec.pmm comes from the binding: server from the destination URL, image
   # from the class, limits from the entry parameters over the size tier.
   pmm:
@@ -80,11 +80,11 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-pxc-bindings
+  name: pxc-bindings-credentials
 data:
   pmmservertoken: YWJjZGVm
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: pxc-bindings

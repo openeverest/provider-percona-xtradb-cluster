@@ -1,4 +1,4 @@
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   finalizers:
@@ -20,7 +20,7 @@ spec:
         storageClass: local-path
     # Proxy/router (required)
     proxy:
-      replicas: 2
+      replicas: 3
       type: haproxy
   deletionPolicy: Cascade
 

@@ -28,10 +28,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	apicommon "github.com/openeverest/openeverest/v2/api/common/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	apicommon "github.com/openeverest/openeverest/api/v2/common/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 )
 
@@ -46,11 +46,11 @@ func raw(s string) *runtime.RawExtension {
 // generated artifact so they exercise exactly what the provider ships.
 const generatedPXCBackupClassPath = "../../charts/provider-percona-xtradb-cluster/generated/backupclasses/pxc.yaml"
 
-func loadPXCBackupClass(t *testing.T) *backupv1alpha1.BackupClass {
+func loadPXCBackupClass(t *testing.T) *backupv1.BackupClass {
 	t.Helper()
 	data, err := os.ReadFile(generatedPXCBackupClassPath)
 	require.NoError(t, err)
-	bc := &backupv1alpha1.BackupClass{}
+	bc := &backupv1.BackupClass{}
 	require.NoError(t, yaml.Unmarshal(data, bc))
 	return bc
 }
@@ -88,10 +88,10 @@ func TestValidateRestoreParameters(t *testing.T) {
 func TestValidateBackupScheduleNames(t *testing.T) {
 	t.Parallel()
 
-	spec := func(storages ...[]corev1alpha1.InstanceBackupSchedule) *corev1alpha1.InstanceBackupSpec {
-		s := &corev1alpha1.InstanceBackupSpec{Enabled: true, ClassRef: apicommon.ObjectRef{Name: "pxc"}}
+	spec := func(storages ...[]oecorev1.InstanceBackupSchedule) *oecorev1.InstanceBackupSpec {
+		s := &oecorev1.InstanceBackupSpec{Enabled: true, ClassRef: apicommon.ObjectRef{Name: "pxc"}}
 		for _, list := range storages {
-			s.Storages = append(s.Storages, corev1alpha1.InstanceBackupStorage{
+			s.Storages = append(s.Storages, oecorev1.InstanceBackupStorage{
 				StorageRef: apicommon.ObjectRef{Name: "s3"},
 				Schedules:  list,
 			})
@@ -107,15 +107,15 @@ func TestValidateBackupScheduleNames(t *testing.T) {
 	t.Run("distinct names across storages are valid", func(t *testing.T) {
 		t.Parallel()
 		errs := validateBackupScheduleNames(spec(
-			[]corev1alpha1.InstanceBackupSchedule{{Name: "nightly", Cron: "0 1 * * *"}},
-			[]corev1alpha1.InstanceBackupSchedule{{Name: "weekly", Cron: "0 2 * * 0"}},
+			[]oecorev1.InstanceBackupSchedule{{Name: "nightly", Cron: "0 1 * * *"}},
+			[]oecorev1.InstanceBackupSchedule{{Name: "weekly", Cron: "0 2 * * 0"}},
 		))
 		assert.Empty(t, errs)
 	})
 
 	t.Run("two schedules on the same storage are valid", func(t *testing.T) {
 		t.Parallel()
-		errs := validateBackupScheduleNames(spec([]corev1alpha1.InstanceBackupSchedule{
+		errs := validateBackupScheduleNames(spec([]oecorev1.InstanceBackupSchedule{
 			{Name: "weekly", Cron: "0 1 * * 0"},
 			{Name: "monthly", Cron: "0 1 1 * *"},
 		}))
@@ -125,8 +125,8 @@ func TestValidateBackupScheduleNames(t *testing.T) {
 	t.Run("duplicate schedule name across storages is rejected", func(t *testing.T) {
 		t.Parallel()
 		errs := validateBackupScheduleNames(spec(
-			[]corev1alpha1.InstanceBackupSchedule{{Name: "nightly", Cron: "0 1 * * *"}},
-			[]corev1alpha1.InstanceBackupSchedule{{Name: "nightly", Cron: "0 2 * * *"}},
+			[]oecorev1.InstanceBackupSchedule{{Name: "nightly", Cron: "0 1 * * *"}},
+			[]oecorev1.InstanceBackupSchedule{{Name: "nightly", Cron: "0 2 * * *"}},
 		))
 		require.Len(t, errs, 1)
 		assert.Equal(t, "spec.backup.storages[1].schedules[0].name", errs[0].Field)
@@ -136,11 +136,11 @@ func TestValidateBackupScheduleNames(t *testing.T) {
 // testContextWithPXCBackupClass builds a Context over instance with the real
 // generated "pxc" BackupClass registered on the fake client, so
 // c.BackupClassForInstance() resolves it the way the runtime does.
-func testContextWithPXCBackupClass(t *testing.T, instance *corev1alpha1.Instance, extra ...client.Object) *controller.Context {
+func testContextWithPXCBackupClass(t *testing.T, instance *oecorev1.Instance, extra ...client.Object) *controller.Context {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	require.NoError(t, backupv1alpha1.AddToScheme(scheme))
-	require.NoError(t, corev1alpha1.AddToScheme(scheme))
+	require.NoError(t, backupv1.AddToScheme(scheme))
+	require.NoError(t, oecorev1.AddToScheme(scheme))
 	require.NoError(t, pxcv1.SchemeBuilder.AddToScheme(scheme))
 
 	bc := loadPXCBackupClass(t)
@@ -152,14 +152,14 @@ func testContextWithPXCBackupClass(t *testing.T, instance *corev1alpha1.Instance
 func TestValidateBackupScheduleParameters(t *testing.T) {
 	t.Parallel()
 
-	schedules := func(list ...corev1alpha1.InstanceBackupSchedule) *corev1alpha1.Instance {
-		return &corev1alpha1.Instance{
+	schedules := func(list ...oecorev1.InstanceBackupSchedule) *oecorev1.Instance {
+		return &oecorev1.Instance{
 			ObjectMeta: metav1.ObjectMeta{Name: "pxc-prod", Namespace: "everest"},
-			Spec: corev1alpha1.InstanceSpec{
-				Backup: &corev1alpha1.InstanceBackupSpec{
+			Spec: oecorev1.InstanceSpec{
+				Backup: &oecorev1.InstanceBackupSpec{
 					Enabled:  true,
 					ClassRef: apicommon.ObjectRef{Name: "pxc"},
-					Storages: []corev1alpha1.InstanceBackupStorage{{
+					Storages: []oecorev1.InstanceBackupStorage{{
 						StorageRef: apicommon.ObjectRef{Name: "s3"},
 						Schedules:  list,
 					}},
@@ -170,7 +170,7 @@ func TestValidateBackupScheduleParameters(t *testing.T) {
 
 	t.Run("no backup config is valid", func(t *testing.T) {
 		t.Parallel()
-		c := testContextWithPXCBackupClass(t, &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pxc-prod", Namespace: "everest"}})
+		c := testContextWithPXCBackupClass(t, &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "pxc-prod", Namespace: "everest"}})
 		errs, err := validateBackupScheduleParameters(c)
 		require.NoError(t, err)
 		assert.Empty(t, errs)
@@ -178,7 +178,7 @@ func TestValidateBackupScheduleParameters(t *testing.T) {
 
 	t.Run("no parameters is valid", func(t *testing.T) {
 		t.Parallel()
-		c := testContextWithPXCBackupClass(t, schedules(corev1alpha1.InstanceBackupSchedule{Name: "nightly", Cron: "0 1 * * *"}))
+		c := testContextWithPXCBackupClass(t, schedules(oecorev1.InstanceBackupSchedule{Name: "nightly", Cron: "0 1 * * *"}))
 		errs, err := validateBackupScheduleParameters(c)
 		require.NoError(t, err)
 		assert.Empty(t, errs)
@@ -186,7 +186,7 @@ func TestValidateBackupScheduleParameters(t *testing.T) {
 
 	t.Run("undeclared field is rejected", func(t *testing.T) {
 		t.Parallel()
-		c := testContextWithPXCBackupClass(t, schedules(corev1alpha1.InstanceBackupSchedule{
+		c := testContextWithPXCBackupClass(t, schedules(oecorev1.InstanceBackupSchedule{
 			Name: "nightly", Cron: "0 1 * * *", Parameters: raw(`{"compress":true}`),
 		}))
 		errs, err := validateBackupScheduleParameters(c)
@@ -199,17 +199,17 @@ func TestValidateBackupScheduleParameters(t *testing.T) {
 func TestSyncRestoreRejectsInvalidParameters(t *testing.T) {
 	t.Parallel()
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pxc-prod", Namespace: "everest"},
-		Spec:       corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pxc"}}},
+		Spec:       oecorev1.InstanceSpec{Backup: &oecorev1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pxc"}}},
 	}
-	restore := &backupv1alpha1.Restore{
+	restore := &backupv1.Restore{
 		ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
-		Spec: backupv1alpha1.RestoreSpec{
+		Spec: backupv1.RestoreSpec{
 			InstanceRef: apicommon.ObjectRef{Name: "pxc-prod"},
-			DataSource: backupv1alpha1.DataSource{
-				Type:   backupv1alpha1.DataSourceTypeBackup,
-				Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
+			DataSource: backupv1.DataSource{
+				Type:   backupv1.DataSourceTypeBackup,
+				Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
 			},
 			Parameters: raw(`{"target":"x"}`),
 		},
@@ -219,7 +219,7 @@ func TestSyncRestoreRejectsInvalidParameters(t *testing.T) {
 	status, err := (&PXCProvider{}).SyncRestore(c, restore)
 
 	require.NoError(t, err)
-	assert.Equal(t, backupv1alpha1.RestoreStateFailed, status.State)
+	assert.Equal(t, backupv1.RestoreStateFailed, status.State)
 	assert.Contains(t, status.Message, "spec.parameters: schema validation failed")
 	assert.Contains(t, status.Message, "Additional property target is not allowed")
 }
@@ -227,14 +227,14 @@ func TestSyncRestoreRejectsInvalidParameters(t *testing.T) {
 func TestSyncBackupRejectsInvalidParameters(t *testing.T) {
 	t.Parallel()
 
-	instance := &corev1alpha1.Instance{
+	instance := &oecorev1.Instance{
 		ObjectMeta: metav1.ObjectMeta{Name: "pxc-prod", Namespace: "everest"},
-		Spec:       corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pxc"}}},
+		Spec:       oecorev1.InstanceSpec{Backup: &oecorev1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pxc"}}},
 	}
-	backup := &backupv1alpha1.Backup{
+	backup := &backupv1.Backup{
 		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
-		Spec: backupv1alpha1.BackupSpec{
-			Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pxc-prod"}},
+		Spec: backupv1.BackupSpec{
+			Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pxc-prod"}},
 			ClassRef:   apicommon.ObjectRef{Name: "pxc"},
 			StorageRef: apicommon.ObjectRef{Name: "s3"},
 			Parameters: raw(`{"type":"full"}`),
@@ -245,7 +245,7 @@ func TestSyncBackupRejectsInvalidParameters(t *testing.T) {
 	status, err := (&PXCProvider{}).SyncBackup(c, backup)
 
 	require.NoError(t, err)
-	assert.Equal(t, backupv1alpha1.BackupStateFailed, status.State)
+	assert.Equal(t, backupv1.BackupStateFailed, status.State)
 	assert.Contains(t, status.Message, "spec.parameters: schema validation failed")
 }
 
@@ -253,38 +253,38 @@ func TestSyncBackupRejectsInvalidParameters(t *testing.T) {
 // source may be usable, and running it would roll back newer data.
 func TestSyncRestoreDoesNotRunFinishedRestore(t *testing.T) {
 	for _, tc := range []struct {
-		state   backupv1alpha1.RestoreState
+		state   backupv1.RestoreState
 		created bool
 	}{
 		{state: "", created: true},
-		{state: backupv1alpha1.RestoreStatePending, created: true},
-		{state: backupv1alpha1.RestoreStateFailed},
-		{state: backupv1alpha1.RestoreStateSucceeded},
+		{state: backupv1.RestoreStatePending, created: true},
+		{state: backupv1.RestoreStateFailed},
+		{state: backupv1.RestoreStateSucceeded},
 	} {
 		t.Run("state "+string(tc.state), func(t *testing.T) {
-			instance := &corev1alpha1.Instance{
+			instance := &oecorev1.Instance{
 				ObjectMeta: metav1.ObjectMeta{Name: "pxc-prod", Namespace: "everest"},
-				Spec:       corev1alpha1.InstanceSpec{Backup: &corev1alpha1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pxc"}}},
+				Spec:       oecorev1.InstanceSpec{Backup: &oecorev1.InstanceBackupSpec{ClassRef: apicommon.ObjectRef{Name: "pxc"}}},
 			}
 			opBackup := &pxcv1.PerconaXtraDBClusterBackup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
 				Status:     pxcv1.PXCBackupStatus{State: pxcv1.BackupSucceeded},
 			}
-			source := &backupv1alpha1.Backup{
+			source := &backupv1.Backup{
 				ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "everest"},
-				Spec: backupv1alpha1.BackupSpec{
-					Origin:     backupv1alpha1.BackupOrigin{Type: backupv1alpha1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pxc-prod"}},
+				Spec: backupv1.BackupSpec{
+					Origin:     backupv1.BackupOrigin{Type: backupv1.BackupOriginTypeInstance, InstanceRef: &apicommon.ObjectRef{Name: "pxc-prod"}},
 					StorageRef: apicommon.ObjectRef{Name: "s3"},
 				},
-				Status: backupv1alpha1.BackupStatus{State: backupv1alpha1.BackupStateSucceeded},
+				Status: backupv1.BackupStatus{State: backupv1.BackupStateSucceeded},
 			}
-			restore := &backupv1alpha1.Restore{
+			restore := &backupv1.Restore{
 				ObjectMeta: metav1.ObjectMeta{Name: "r1", Namespace: "everest"},
-				Spec: backupv1alpha1.RestoreSpec{
+				Spec: backupv1.RestoreSpec{
 					InstanceRef: apicommon.ObjectRef{Name: "pxc-prod"},
-					DataSource: backupv1alpha1.DataSource{
-						Type:   backupv1alpha1.DataSourceTypeBackup,
-						Backup: &backupv1alpha1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
+					DataSource: backupv1.DataSource{
+						Type:   backupv1.DataSourceTypeBackup,
+						Backup: &backupv1.DataSourceBackup{BackupRef: apicommon.ObjectRef{Name: "b1"}},
 					},
 				},
 			}

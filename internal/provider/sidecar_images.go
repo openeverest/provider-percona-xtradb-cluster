@@ -17,7 +17,7 @@ package provider
 import (
 	"fmt"
 
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -57,4 +57,3 @@ func existingContainerImage(containers []corev1.Container, name string) string {
 	}
 	return ""
 }
-

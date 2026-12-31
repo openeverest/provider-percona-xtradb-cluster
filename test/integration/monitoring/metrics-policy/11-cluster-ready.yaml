@@ -5,7 +5,7 @@
 apiVersion: v1
 kind: Secret
 metadata:
-  name: everest-secrets-pxc-metrics-policy
+  name: pxc-metrics-policy-credentials
 type: Opaque
 stringData:
   root: test-password

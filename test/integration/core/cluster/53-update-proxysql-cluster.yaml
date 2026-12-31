@@ -1,4 +1,4 @@
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-pxc-proxysql
@@ -17,6 +17,10 @@ spec:
     proxy:
       type: proxysql
       replicas: 2
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
       storage:
         # A StatefulSet's volume claim templates are immutable, so this must
         # not turn the emptyDir patched in below into a PersistentVolumeClaim.

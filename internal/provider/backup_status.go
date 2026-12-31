@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"sort"
 
-	backupv1alpha1 "github.com/openeverest/openeverest/v2/api/backup/v1alpha1"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	backupv1 "github.com/openeverest/openeverest/api/v2/backup/v1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	"github.com/percona/percona-xtradb-cluster-operator/pkg/naming"
 	corev1 "k8s.io/api/core/v1"
@@ -37,7 +37,7 @@ var _ controller.InstanceBackupStatusReporter = (*PXCProvider)(nil)
 
 // BackupStorageStatuses publishes the point-in-time recovery window observed on
 // each PITR-enabled storage of the Instance.
-func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]corev1alpha1.InstanceBackupStorageStatus, error) {
+func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]oecorev1.InstanceBackupStorageStatus, error) {
 	in := c.Instance()
 	if in.Spec.Backup == nil || len(in.Spec.Backup.Storages) == 0 {
 		return nil, nil
@@ -63,7 +63,7 @@ func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]corev1alph
 		return nil, err
 	}
 
-	var crashLoop *corev1alpha1.InstanceBackupStoragePITRStatus
+	var crashLoop *oecorev1.InstanceBackupStoragePITRStatus
 	if pitrEnabledOnAnyStorage(in.Spec.Backup.Storages) {
 		pods := &corev1.PodList{}
 		cr := &pxcv1.PerconaXtraDBCluster{ObjectMeta: metav1.ObjectMeta{Name: in.Name}}
@@ -73,9 +73,9 @@ func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]corev1alph
 		crashLoop = collectorCrashLoopStatus(pods.Items)
 	}
 
-	out := make([]corev1alpha1.InstanceBackupStorageStatus, 0, len(in.Spec.Backup.Storages))
+	out := make([]oecorev1.InstanceBackupStorageStatus, 0, len(in.Spec.Backup.Storages))
 	for _, storage := range in.Spec.Backup.Storages {
-		entry := corev1alpha1.InstanceBackupStorageStatus{Name: storage.StorageRef.Name}
+		entry := oecorev1.InstanceBackupStorageStatus{Name: storage.StorageRef.Name}
 		if storage.PITR != nil && storage.PITR.Enabled {
 			switch {
 			case crashLoop != nil:
@@ -93,7 +93,7 @@ func (p *PXCProvider) BackupStorageStatuses(c *controller.Context) ([]corev1alph
 // pitrEnabledOnAnyStorage reports whether at least one storage has PITR
 // enabled, so BackupStorageStatuses only lists the binlog collector's pods
 // when it would use the result.
-func pitrEnabledOnAnyStorage(storages []corev1alpha1.InstanceBackupStorage) bool {
+func pitrEnabledOnAnyStorage(storages []oecorev1.InstanceBackupStorage) bool {
 	for _, storage := range storages {
 		if storage.PITR != nil && storage.PITR.Enabled {
 			return true
@@ -111,15 +111,15 @@ func pitrEnabledOnAnyStorage(storages []corev1alpha1.InstanceBackupStorage) bool
 // on the operator's backups then simply stops advancing, so pitrWindow would
 // go on reporting a window that looks healthy, just increasingly stale,
 // without this check.
-func collectorCrashLoopStatus(pods []corev1.Pod) *corev1alpha1.InstanceBackupStoragePITRStatus {
+func collectorCrashLoopStatus(pods []corev1.Pod) *oecorev1.InstanceBackupStoragePITRStatus {
 	for i := range pods {
 		pod := &pods[i]
 		for _, cs := range pod.Status.ContainerStatuses {
 			if cs.Name != pitrCollectorContainerName || cs.State.Waiting == nil || cs.State.Waiting.Reason != "CrashLoopBackOff" {
 				continue
 			}
-			return &corev1alpha1.InstanceBackupStoragePITRStatus{
-				State:  corev1alpha1.PITRStateUnavailable,
+			return &oecorev1.InstanceBackupStoragePITRStatus{
+				State:  oecorev1.PITRStateUnavailable,
 				Reason: pitrReasonCollectorCrashLooping,
 				Message: fmt.Sprintf(
 					"The pitr binlog collector pod %s is crash looping (%d restarts); binlog uploads have stopped",
@@ -136,12 +136,12 @@ func collectorCrashLoopStatus(pods []corev1.Pod) *corev1alpha1.InstanceBackupSto
 // selectPITRBaseBackup (backup.go) selects a restore base from. nil means no
 // such backup exists yet, so no point on the storage is restorable by time
 // regardless of what the operator's own (adoption-polluted) backups show.
-func earliestInstanceBackup(backups []backupv1alpha1.Backup, storage string) *metav1.Time {
+func earliestInstanceBackup(backups []backupv1.Backup, storage string) *metav1.Time {
 	var earliest *metav1.Time
 	for i := range backups {
 		b := &backups[i]
 		if b.Spec.StorageRef.Name != storage ||
-			b.Status.State != backupv1alpha1.BackupStateSucceeded ||
+			b.Status.State != backupv1.BackupStateSucceeded ||
 			b.Status.CompletedAt == nil {
 			continue
 		}
@@ -267,10 +267,10 @@ func pitrWindow(
 	backups []pxcv1.PerconaXtraDBClusterBackup,
 	earliestBase *metav1.Time,
 	restoreStarts []metav1.Time,
-) *corev1alpha1.InstanceBackupStoragePITRStatus {
+) *oecorev1.InstanceBackupStoragePITRStatus {
 	if len(backups) == 0 || earliestBase == nil {
-		return &corev1alpha1.InstanceBackupStoragePITRStatus{
-			State:   corev1alpha1.PITRStateUnavailable,
+		return &oecorev1.InstanceBackupStoragePITRStatus{
+			State:   oecorev1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
 			Message: "No Succeeded backup of this Instance on this storage yet",
 		}
@@ -291,8 +291,8 @@ func pitrWindow(
 		if gapMessage != "" {
 			msg = fmt.Sprintf("%s: %s", msg, gapMessage)
 		}
-		return &corev1alpha1.InstanceBackupStoragePITRStatus{
-			State:   corev1alpha1.PITRStateUnavailable,
+		return &oecorev1.InstanceBackupStoragePITRStatus{
+			State:   oecorev1.PITRStateUnavailable,
 			Reason:  pitrReasonBinlogGap,
 			Message: msg,
 		}
@@ -303,8 +303,8 @@ func pitrWindow(
 		clean = clean[1:]
 	}
 	if len(clean) == 0 {
-		return &corev1alpha1.InstanceBackupStoragePITRStatus{
-			State:   corev1alpha1.PITRStateUnavailable,
+		return &oecorev1.InstanceBackupStoragePITRStatus{
+			State:   oecorev1.PITRStateUnavailable,
 			Reason:  pitrReasonBackupRequired,
 			Message: "No backup has completed since the last restore. Take a new backup to resume point-in-time recovery",
 		}
@@ -315,10 +315,10 @@ func pitrWindow(
 		earliest = earliestBase
 		truncatedAtBase = true
 	}
-	window := &corev1alpha1.InstanceBackupStoragePITRStatus{
+	window := &oecorev1.InstanceBackupStoragePITRStatus{
 		EarliestRestorableTime: earliest,
 		LatestRestorableTime:   clean[len(clean)-1].Status.LatestRestorableTime,
-		State:                  corev1alpha1.PITRStateAvailable,
+		State:                  oecorev1.PITRStateAvailable,
 		Reason:                 pitrReasonWindowAvailable,
 	}
 	switch {
@@ -331,8 +331,8 @@ func pitrWindow(
 	// The operator has not published an end for the stream yet, so nothing is
 	// restorable by time even though a base exists.
 	if window.LatestRestorableTime == nil {
-		return &corev1alpha1.InstanceBackupStoragePITRStatus{
-			State:   corev1alpha1.PITRStateUnavailable,
+		return &oecorev1.InstanceBackupStoragePITRStatus{
+			State:   oecorev1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
 			Message: "Waiting for the binlog collector to report a restorable time",
 		}
@@ -342,8 +342,8 @@ func pitrWindow(
 	// the stream (e.g. right after adoption, before v2's first full backup).
 	// No point is restorable yet in that case.
 	if window.LatestRestorableTime.Before(window.EarliestRestorableTime) {
-		return &corev1alpha1.InstanceBackupStoragePITRStatus{
-			State:   corev1alpha1.PITRStateUnavailable,
+		return &oecorev1.InstanceBackupStoragePITRStatus{
+			State:   oecorev1.PITRStateUnavailable,
 			Reason:  pitrReasonNoBackups,
 			Message: "Waiting for a restorable point at or after this Instance's first backup",
 		}

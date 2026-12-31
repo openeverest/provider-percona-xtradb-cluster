@@ -17,6 +17,7 @@ package provider
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,6 +79,147 @@ func TestWithSingleNodeSuspectTimeout(t *testing.T) {
 		assert.Contains(t, out, "wsrep-provider-options = evs.suspect_timeout=PT5S;")
 		assert.Contains(t, out, "max_connections = 100")
 	})
+}
+
+// galeraOption returns the value of the wsrep provider option key in cfg.
+func galeraOption(t *testing.T, cfg, key string) (string, bool) {
+	t.Helper()
+	m := wsrepOptionPattern(key).FindAllStringSubmatch(cfg, -1)
+	if len(m) == 0 {
+		return "", false
+	}
+	require.Len(t, m, 1, "%s is set more than once", key)
+	return m[0][2], true
+}
+
+// TestSingleNodeConfigurationsStartGalera checks every single-node
+// configuration against the ranges Galera enforces at startup
+// (gcomm/src/evs_proto.cpp): evs.inactive_check_period at most half of
+// evs.suspect_timeout, evs.keepalive_period at most a third.
+func TestSingleNodeConfigurationsStartGalera(t *testing.T) {
+	t.Parallel()
+
+	v1Cfg := "[mysqld]\nwsrep-provider-options = evs.suspect_timeout=PT45S;evs.join_retrans_period=PT3S;" +
+		"evs.inactive_check_period=PT3S;evs.stats_report_period=PT1M;\n"
+	for name, cfg := range map[string]string{
+		"tiny": pxcConfigSizeTiny, "small": pxcConfigSizeSmall, "medium": pxcConfigSizeMedium,
+		"large": pxcConfigSizeLarge, "v1": v1Cfg,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out := withSingleNodeSuspectTimeout(cfg)
+			suspect, ok := galeraOption(t, out, "evs.suspect_timeout")
+			require.True(t, ok)
+			suspectD, ok := parseGaleraPeriod(suspect)
+			require.True(t, ok)
+			if v, set := galeraOption(t, out, "evs.inactive_check_period"); set {
+				d, ok := parseGaleraPeriod(v)
+				require.True(t, ok)
+				assert.LessOrEqual(t, d, suspectD/2, "evs.inactive_check_period=%s", v)
+			}
+			if v, set := galeraOption(t, out, "evs.keepalive_period"); set {
+				d, ok := parseGaleraPeriod(v)
+				require.True(t, ok)
+				assert.LessOrEqual(t, d, suspectD/3, "evs.keepalive_period=%s", v)
+			}
+		})
+	}
+}
+
+func TestWithSingleNodeSuspectTimeoutBoundsPeriods(t *testing.T) {
+	t.Parallel()
+
+	line := func(opts string) string {
+		return "[mysqld]\nmax_connections = 100\nwsrep-provider-options = " + opts + "\n[sst]\nxbstream-opts=--decompress\n"
+	}
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "Small preset's PT3S check period is lowered",
+			in:   line("evs.suspect_timeout=PT45S;evs.inactive_check_period=PT3S;pc.recovery=true;"),
+			want: line("evs.suspect_timeout=PT5S;evs.inactive_check_period=PT1S;pc.recovery=true;"),
+		},
+		{
+			name: "a check period within range is kept",
+			in:   line("evs.inactive_check_period=PT2S;evs.suspect_timeout=PT45S;"),
+			want: line("evs.inactive_check_period=PT2S;evs.suspect_timeout=PT5S;"),
+		},
+		{
+			name: "half the timeout exactly is within range",
+			in:   line("evs.inactive_check_period=PT2.5S;evs.suspect_timeout=PT45S;"),
+			want: line("evs.inactive_check_period=PT2.5S;evs.suspect_timeout=PT5S;"),
+		},
+		{
+			name: "a check period in minutes is lowered",
+			in:   line("evs.suspect_timeout=PT45S;evs.inactive_check_period=PT1M;"),
+			want: line("evs.suspect_timeout=PT5S;evs.inactive_check_period=PT1S;"),
+		},
+		{
+			name: "a value that cannot be read is replaced",
+			in:   line("evs.suspect_timeout=PT45S;evs.inactive_check_period=3;"),
+			want: line("evs.suspect_timeout=PT5S;evs.inactive_check_period=PT1S;"),
+		},
+		{
+			name: "last option without a semicolon, spaces around the equals sign",
+			in:   line("evs.suspect_timeout=PT45S; evs.inactive_check_period = PT3S"),
+			want: line("evs.suspect_timeout=PT5S; evs.inactive_check_period=PT1S;"),
+		},
+		{
+			name: "a keepalive period above a third of the timeout is lowered",
+			in:   line("evs.suspect_timeout=PT45S;evs.keepalive_period=PT2S;evs.causal_keepalive_period=PT3S;"),
+			want: line("evs.suspect_timeout=PT5S;evs.keepalive_period=PT1S;evs.causal_keepalive_period=PT3S;"),
+		},
+		{
+			name: "a keepalive period within range is kept",
+			in:   line("evs.suspect_timeout=PT45S;evs.keepalive_period=PT1.5S;"),
+			want: line("evs.suspect_timeout=PT5S;evs.keepalive_period=PT1.5S;"),
+		},
+		{
+			name: "unset periods stay unset",
+			in:   line("gcache.size=32M;"),
+			want: line("evs.suspect_timeout=PT5S;gcache.size=32M;"),
+		},
+		{
+			name: "quoted value with the underscore spelling",
+			in:   "[mysqld]\nwsrep_provider_options=\"evs.inactive_check_period=PT3S\"\n",
+			want: "[mysqld]\nwsrep_provider_options=\"evs.inactive_check_period=PT1S;\"\nwsrep-provider-options = evs.suspect_timeout=PT5S;\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			out := withSingleNodeSuspectTimeout(tt.in)
+			assert.Equal(t, tt.want, out)
+			assert.Equal(t, out, withSingleNodeSuspectTimeout(out), "not idempotent")
+		})
+	}
+}
+
+func TestParseGaleraPeriod(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		in   string
+		want time.Duration
+		ok   bool
+	}{
+		{in: "PT5S", want: 5 * time.Second, ok: true},
+		{in: "PT0.5S", want: 500 * time.Millisecond, ok: true},
+		{in: "PT1M", want: time.Minute, ok: true},
+		{in: "PT1H2M3S", want: time.Hour + 2*time.Minute + 3*time.Second, ok: true},
+		{in: "PT"},
+		{in: "P1D"},
+		{in: "3"},
+		{in: ""},
+	}
+	for _, tt := range tests {
+		d, ok := parseGaleraPeriod(tt.in)
+		assert.Equal(t, tt.ok, ok, tt.in)
+		assert.Equal(t, tt.want, d, tt.in)
+	}
 }
 
 func TestBufferPoolSize(t *testing.T) {

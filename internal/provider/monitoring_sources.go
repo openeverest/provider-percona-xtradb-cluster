@@ -20,9 +20,9 @@ import (
 	"net/url"
 
 	pmm "github.com/openeverest/monitoring-pmm/api"
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	monitoringv1alpha1 "github.com/openeverest/openeverest/v2/api/monitoring/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	monitoringv1 "github.com/openeverest/openeverest/api/v2/monitoring/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -47,8 +47,8 @@ func (p *PXCProvider) MonitoringIntegrations() []string {
 // mysqld_exporter sidecar, the exporter's, each while a pod of its component
 // is ready, and while a class requires connections the operator's monitor
 // user and the PXC nodes' connection endpoint.
-func (p *PXCProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.MonitoringSources, error) {
-	sources := &corev1alpha1.MonitoringSources{}
+func (p *PXCProvider) MonitoringSources(c *controller.Context) (*oecorev1.MonitoringSources, error) {
+	sources := &oecorev1.MonitoringSources{}
 	pxc := &pxcv1.PerconaXtraDBCluster{}
 	if err := c.Get(pxc, c.Name()); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -58,7 +58,7 @@ func (p *PXCProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.Mo
 	}
 
 	if hasMetricsExporter(pxc) && pxc.Status.PXC.Ready > 0 {
-		sources.Metrics = append(sources.Metrics, corev1alpha1.MetricsEndpoint{
+		sources.Metrics = append(sources.Metrics, oecorev1.MetricsEndpoint{
 			Component: common.ComponentEngine,
 			Kind:      "mysql",
 			PodSelector: map[string]string{
@@ -76,7 +76,7 @@ func (p *PXCProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.Mo
 	}
 	sources.Credentials, sources.Connections = credentials, connections
 	if pxc.Spec.HAProxyEnabled() && pxc.Status.HAProxy.Ready > 0 {
-		sources.Metrics = append(sources.Metrics, corev1alpha1.MetricsEndpoint{
+		sources.Metrics = append(sources.Metrics, oecorev1.MetricsEndpoint{
 			Component: common.ComponentProxy,
 			Kind:      "haproxy",
 			PodSelector: map[string]string{
@@ -94,7 +94,7 @@ func (p *PXCProvider) MonitoringSources(c *controller.Context) (*corev1alpha1.Mo
 // applyMonitoring renders what the Instance's monitoring destinations ask
 // for: PMM from its binding, and the exporter sidecar while a class needs
 // metrics.
-func applyMonitoring(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster, providerSpec *corev1alpha1.ProviderSpec) error {
+func applyMonitoring(c *controller.Context, pxc *pxcv1.PerconaXtraDBCluster, providerSpec *oecorev1.ProviderSpec) error {
 	live := &pxcv1.PerconaXtraDBCluster{}
 	if err := c.Get(live, c.Name()); err != nil {
 		if !apierrors.IsNotFound(err) {
@@ -140,7 +140,7 @@ func applyPMM(c *controller.Context, pxc, live *pxcv1.PerconaXtraDBCluster, requ
 			if errors.As(err, new(apierrors.APIStatus)) && !apierrors.IsNotFound(err) {
 				return err
 			}
-			c.SetMonitoringBindingResult(rb.Binding.Name, monitoringv1alpha1.ReasonRenderFailed, err.Error())
+			c.SetMonitoringBindingResult(rb.Binding.Name, monitoringv1.ReasonRenderFailed, err.Error())
 			keepLivePMM(pxc, live)
 			return nil
 		}
@@ -148,7 +148,7 @@ func applyPMM(c *controller.Context, pxc, live *pxcv1.PerconaXtraDBCluster, requ
 		if err := syncPMMServerToken(c, pxc.Spec.SecretsName, token); err != nil {
 			return err
 		}
-		c.SetMonitoringBindingResult(rb.Binding.Name, monitoringv1alpha1.ReasonAgentTLSNotVerified,
+		c.SetMonitoringBindingResult(rb.Binding.Name, monitoringv1.ReasonAgentTLSNotVerified,
 			"pmm-client does not verify the PMM server certificate, whatever spec.tls says: the Percona operator always runs it with PMM_AGENT_SERVER_INSECURE_TLS=1")
 		return nil
 	}
@@ -185,7 +185,8 @@ func renderPMM(c *controller.Context, rb controller.ResolvedBinding) (*pxcv1.PMM
 		return nil, nil, fmt.Errorf("parameters of destination entry %s: %w", rb.Entry.Name, err)
 	}
 
-	resources, err := pmmResources(c.Instance().Spec.Components[common.ComponentEngine].Resources, pmmResourceRequirements(entry.Resources))
+	engineRes := engineResources(c.Instance().Spec.Components[common.ComponentEngine])
+	resources, err := pmmResources(&engineRes, pmmResourceRequirements(entry.Resources))
 	if err != nil {
 		return nil, nil, fmt.Errorf("parameters of destination entry %s: %w", rb.Entry.Name, err)
 	}

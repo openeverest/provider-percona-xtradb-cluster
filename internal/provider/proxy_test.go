@@ -18,7 +18,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -37,14 +37,14 @@ func TestProxyConfigurationFromComponent(t *testing.T) {
 
 	t.Run("no parameters returns empty configuration", func(t *testing.T) {
 		t.Parallel()
-		cfg, err := proxyConfigurationFromComponent(corev1alpha1.ComponentSpec{})
+		cfg, err := proxyConfigurationFromComponent(oecorev1.ComponentSpec{})
 		require.NoError(t, err)
 		assert.Empty(t, cfg)
 	})
 
 	t.Run("configuration is passed through verbatim", func(t *testing.T) {
 		t.Parallel()
-		proxy := corev1alpha1.ComponentSpec{
+		proxy := oecorev1.ComponentSpec{
 			Type:       "haproxy",
 			Parameters: proxyWithConfiguration(t, "timeout client 30s\n"),
 		}
@@ -55,7 +55,7 @@ func TestProxyConfigurationFromComponent(t *testing.T) {
 
 	t.Run("invalid parameters return an error", func(t *testing.T) {
 		t.Parallel()
-		proxy := corev1alpha1.ComponentSpec{
+		proxy := oecorev1.ComponentSpec{
 			Type:       "haproxy",
 			Parameters: &runtime.RawExtension{Raw: []byte("not-json")},
 		}

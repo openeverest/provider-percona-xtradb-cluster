@@ -1,4 +1,4 @@
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupStorage
 metadata:
   name: seaweedfs-storage
@@ -7,14 +7,14 @@ status:
   (backupClasses[?name == 'pxc'].compatibility | [0]): Compatible
 ---
 # The class the chart installs, once the provider has accepted it and core
-# has judged it compatible with the provider. supportsImport is what lets
+# has judged it compatible with the provider. backupImport: Supported is what lets
 # core accept a BackupImport that targets this class.
-apiVersion: backup.openeverest.io/v1alpha1
+apiVersion: backup.openeverest.io/v1
 kind: BackupClass
 metadata:
   name: pxc
 spec:
-  supportsImport: true
+  backupImport: Supported
 status:
   (conditions[?type == 'Accepted'].status | [0]): "True"
   (providers[?name == 'percona-xtradb-cluster'].compatibility | [0]): Compatible

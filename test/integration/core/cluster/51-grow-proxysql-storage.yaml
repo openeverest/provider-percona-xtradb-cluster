@@ -1,4 +1,4 @@
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: test-pxc-proxysql
@@ -17,6 +17,10 @@ spec:
     proxy:
       type: proxysql
       replicas: 1
+      resources:
+        limits:
+          cpu: 600m
+          memory: 1Gi
       storage:
         size: 5Gi
 

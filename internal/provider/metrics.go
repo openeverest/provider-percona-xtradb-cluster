@@ -18,8 +18,8 @@ import (
 	"fmt"
 	"slices"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/openeverest/provider-percona-xtradb-cluster/internal/common"
 	pxcv1 "github.com/percona/percona-xtradb-cluster-operator/pkg/apis/pxc/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -39,7 +39,7 @@ const (
 // applyMetricsExporter adds a mysqld_exporter sidecar to every engine pod
 // while a class bound to the Instance requires metrics. While that is
 // unresolved the sidecar stays as live, so the pods do not roll twice.
-func applyMetricsExporter(c *controller.Context, pxc, live *pxcv1.PerconaXtraDBCluster, required controller.Requirement, providerSpec *corev1alpha1.ProviderSpec) error {
+func applyMetricsExporter(c *controller.Context, pxc, live *pxcv1.PerconaXtraDBCluster, required controller.Requirement, providerSpec *oecorev1.ProviderSpec) error {
 	if !required.Else(hasMetricsExporter(live)) {
 		return nil
 	}

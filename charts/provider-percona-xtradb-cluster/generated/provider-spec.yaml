@@ -97,7 +97,11 @@ spec:
               type: string
           type: object
       type: haproxy
+  defaultTopology: cluster
   defaultVersion: 8.4.8
+  description: Highly available MySQL clusters powered by the Percona Operator for MySQL based on Percona XtraDB Cluster (PXC).
+  displayName: MySQL (PXC)
+  iconData: data:image/png;base64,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
   monitoring:
     componentTypes:
       haproxy:
@@ -172,7 +176,7 @@ spec:
           type: object
       type: object
   release:
-    version: 0.6.3
+    version: 0.7.0
   topologies:
     cluster:
       components:
@@ -283,7 +287,7 @@ spec:
                     value: LoadBalancer
                   - label: NodePort
                     value: NodePort
-              path: spec.components.engine.service.serviceType
+              path: spec.components.engine.service.type
               uiType: select
               validation:
                 required: true
@@ -327,7 +331,7 @@ spec:
                   regex:
                     message: Use CIDR notation, e.g. 10.0.0.0/8 or ::/0
                     pattern: ^[0-9a-fA-F:.]+/[0-9]{1,3}$
-              path: spec.components.engine.service.loadBalancerService.sourceRanges
+              path: spec.components.engine.service.loadBalancerSourceRanges
               uiType: list
             podSchedulingPolicy:
               components:
@@ -344,6 +348,7 @@ spec:
               dataSource:
                 provider: storageClasses
               fieldParams:
+                helperText: Leave empty for the cluster's default storage class.
                 label: Storage class
                 modes:
                   edit:
@@ -352,8 +357,6 @@ spec:
                     disabled: true
               path: spec.components.engine.storage.storageClass
               uiType: select
-              validation:
-                required: true
             storageReclaimPolicy:
               fieldParams:
                 defaultValue: Delete
@@ -422,11 +425,11 @@ spec:
                     value: LoadBalancer
                   - label: NodePort
                     value: NodePort
-              path: spec.components.proxy.service.serviceType
+              path: spec.components.proxy.service.type
               uiType: select
             proxyNodes:
               fieldParams:
-                defaultValue: 2
+                defaultValue: 3
                 label: Number of proxy nodes
               path: spec.components.proxy.replicas
               uiType: number
@@ -439,6 +442,7 @@ spec:
                 cpu:
                   fieldParams:
                     defaultValue: 0.2
+                    helperText: Leave empty for no limits.
                     label: CPU
                     step: 0.1
                   path: spec.components.proxy.resources.limits.cpu
@@ -447,14 +451,18 @@ spec:
                     min: 0.2
                 memory:
                   fieldParams:
-                    defaultValue: 0.25
+                    defaultValue: 200
+                    helperText: Leave empty for no limits.
                     label: Memory
-                    step: 0.05
-                    unit: Gi
+                    step: 50
+                    unit: Mi
                   path: spec.components.proxy.resources.limits.memory
                   uiType: quantity
                   validation:
-                    min: 0.1
+                    celExpressions:
+                      - celExpr: '!has(spec.components.proxy.type) || spec.components.proxy.type != ''proxysql'' || !has(spec.components.proxy.resources.limits.memory) || spec.components.proxy.resources.limits.memory >= 953.67431640625'
+                        message: 'ProxySQL needs at least 1G (954Mi) of memory: the pre-filled size is HAProxy''s'
+                    min: 100
               groupType: line
               uiType: group
             proxyServiceAnnotations:
@@ -497,7 +505,7 @@ spec:
                   regex:
                     message: Use CIDR notation, e.g. 10.0.0.0/8 or ::/0
                     pattern: ^[0-9a-fA-F:.]+/[0-9]{1,3}$
-              path: spec.components.proxy.service.loadBalancerService.sourceRanges
+              path: spec.components.proxy.service.loadBalancerSourceRanges
               uiType: list
             proxyStorage:
               components:
@@ -505,6 +513,7 @@ spec:
                   dataSource:
                     provider: storageClasses
                   fieldParams:
+                    helperText: Leave empty for the cluster's default storage class.
                     label: ProxySQL storage class
                     modes:
                       edit:
@@ -526,7 +535,7 @@ spec:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: '!has(spec.components.proxy.storage) || !has(original.spec.components.proxy.storage) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size'
+                          - celExpr: '!has(spec.components.proxy.storage.size) || !has(original.spec.components.proxy.storage.size) || spec.components.proxy.storage.size >= original.spec.components.proxy.storage.size'
                             message: Disk size cannot be decreased
               description: 'Only applies to ProxySQL: HAProxy holds no data.'
               groupType: line
@@ -565,7 +574,7 @@ spec:
               uiType: number
               validation:
                 celExpressions:
-                  - celExpr: spec.components.engine.replicas % 2 == 1
+                  - celExpr: '!has(spec.components.engine.replicas) || spec.components.engine.replicas % 2 == 1'
                     message: The number of nodes must be odd
                 int: true
                 min: 1
@@ -574,17 +583,17 @@ spec:
               components:
                 cpu:
                   fieldParams:
-                    defaultValue: 4
+                    defaultValue: 1
+                    helperText: Leave empty for no limits.
                     label: CPU
                     step: 1
                   path: spec.components.engine.resources.limits.cpu
                   uiType: quantity
                   validation:
                     min: 0.6
-                    required: true
                 disk:
                   fieldParams:
-                    defaultValue: 100
+                    defaultValue: 25
                     label: Disk
                     unit: Gi
                   path: spec.components.engine.storage.size
@@ -595,20 +604,23 @@ spec:
                     modes:
                       edit:
                         celExpressions:
-                          - celExpr: spec.components.engine.storage.size >= original.spec.components.engine.storage.size
+                          - celExpr: '!has(original.spec.components.engine.storage.size) || !has(spec.components.engine.storage.size) || spec.components.engine.storage.size >= original.spec.components.engine.storage.size'
                             message: Disk size cannot be decreased
                     required: true
                 memory:
                   fieldParams:
-                    defaultValue: 8
+                    defaultValue: 3
+                    helperText: Leave empty for no limits.
                     label: Memory
                     step: 0.1
                     unit: Gi
                   path: spec.components.engine.resources.limits.memory
                   uiType: quantity
                   validation:
+                    celExpressions:
+                      - celExpr: '!has(spec.components.engine.resources.limits.cpu) || has(spec.components.engine.resources.limits.memory)'
+                        message: 'Set a memory limit too: a CPU limit alone isn''t accepted'
                     min: 0.512
-                    required: true
               groupType: line
               uiType: group
           componentsOrder:
@@ -708,6 +720,7 @@ spec:
         - proxy
         - tls
         - advanced
+  vendor: OpenEverest
   versions:
     - components:
         backup: 8.4.0-5.1

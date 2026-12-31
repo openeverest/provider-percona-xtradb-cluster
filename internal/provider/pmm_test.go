@@ -18,8 +18,8 @@ import (
 	"context"
 	"testing"
 
-	corev1alpha1 "github.com/openeverest/openeverest/v2/api/core/v1alpha1"
-	"github.com/openeverest/openeverest/v2/provider-runtime/controller"
+	oecorev1 "github.com/openeverest/openeverest/api/v2/core/v1"
+	"github.com/openeverest/openeverest/provider-runtime/v2/controller"
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -27,7 +27,7 @@ import (
 func TestPMMAdminParamsLabelTheInstance(t *testing.T) {
 	t.Parallel()
 
-	in := &corev1alpha1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-pxc", Namespace: "db"}}
+	in := &oecorev1.Instance{ObjectMeta: metav1.ObjectMeta{Name: "my-pxc", Namespace: "db"}}
 	c := controller.NewContext(context.Background(), nil, in, "pxc")
 
 	assert.Equal(t,
