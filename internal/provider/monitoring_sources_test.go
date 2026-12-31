@@ -497,13 +497,15 @@ func TestMetricsExporterSidecar(t *testing.T) {
 	assert.Equal(t, []corev1.ContainerPort{{Name: "metrics", ContainerPort: 9104, Protocol: corev1.ProtocolTCP}}, sidecar.Ports)
 }
 
-// The exporter can't connect with a "?" in the password of its user.
+// The exporter can't connect with a "?" in the password of its user, nor with
+// a "$" when PMM runs it.
 func TestGeneratedPasswordsWorkForTheMetricsExporter(t *testing.T) {
 	t.Parallel()
 
 	options := defaultSpec().PasswordGenerationOptions
-	require.NotNil(t, options, "the operator's own default includes ?")
+	require.NotNil(t, options, "the operator's own default includes $ and ?")
 	assert.NotContains(t, options.Symbols, "?")
+	assert.NotContains(t, options.Symbols, "$")
 }
 
 func TestPMMFollowsRequiredSources(t *testing.T) {

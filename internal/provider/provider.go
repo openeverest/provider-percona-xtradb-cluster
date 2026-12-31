@@ -92,14 +92,18 @@ func defaultHAProxyReadinessProbe() corev1.Probe {
 	}
 }
 
-// defaultPasswordGenerationOptions are the operator's defaults without "?".
-// mysqld_exporter takes a "?" in the monitor user's password for the start of
-// its connection parameters and then can't connect
-// (https://github.com/prometheus/mysqld_exporter/pull/1143). Existing
-// passwords do not change.
+// defaultPasswordGenerationOptions are the operator's defaults without "$" and
+// "?", which mysqld_exporter can't have in the monitor user's password:
+//   - "$": PMM writes the password to the exporter's config file, where the
+//     exporter expands "$name" as an environment variable
+//     (https://github.com/prometheus/mysqld_exporter/issues/1004).
+//   - "?": the exporter takes it for the start of its connection parameters
+//     (https://github.com/prometheus/mysqld_exporter/pull/1143).
+//
+// Existing passwords do not change.
 func defaultPasswordGenerationOptions() *pxcv1.PasswordGenerationOptions {
 	return &pxcv1.PasswordGenerationOptions{
-		Symbols:   "!#$%&()*+,-.<=>@[]^_{}~",
+		Symbols:   "!#%&()*+,-.<=>@[]^_{}~",
 		MinLength: 16,
 		MaxLength: 20,
 	}

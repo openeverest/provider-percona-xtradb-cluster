@@ -335,12 +335,7 @@ monitoring extension.
   reason `AgentTLSNotVerified`.
 - **Classes that scrape metrics** (Prometheus, VictoriaMetrics, …): while one is bound the
   provider runs a `mysqld_exporter` sidecar on the MySQL pods (adding or removing it restarts
-  them one at a time); it connects as the operator's `monitor` user, whose password must not
-  contain `?`: the exporter can't connect with one
-  ([mysqld_exporter#1143](https://github.com/prometheus/mysqld_exporter/pull/1143)) and only
-  reports `mysql_up 0`. Generated passwords have no `?`, but clusters created with v0.6.3 or
-  earlier may: change the `monitor` key in the `everest-secrets-<instance>` Secret, then restart
-  the MySQL pods, because the exporter reads the password only at start. Once the cluster is
+  them one at a time); it connects as the operator's `monitor` user. Once the cluster is
   Ready the exporter and HAProxy's own `/metrics` endpoint are published in
   `status.monitoring.sources`.
 - **Classes whose agents log in** (Releem, …): while one is bound, the provider copies the
@@ -351,6 +346,15 @@ monitoring extension.
   `pxc`, port `mysql`, TLS required when `tls.mode` is `requireTLS`). The users Secret also
   holds root, so it is never published itself. Every Sync copies the current password, and
   the copy is deleted once no listed destination needs it. Nothing restarts.
+
+Some `monitor` passwords break the metrics exporter: MySQL metrics are missing and `mysql_up` is
+0, while the Instance is Ready. With PMM it is a `$` followed by a letter
+([mysqld_exporter#1004](https://github.com/prometheus/mysqld_exporter/issues/1004)); with
+classes that scrape metrics it is a `?`
+([mysqld_exporter#1143](https://github.com/prometheus/mysqld_exporter/pull/1143)). Generated
+passwords contain neither, but those of clusters created with v0.7.0 or earlier may. To fix
+one, change the `monitor` key in the `<instance>-credentials` Secret, then restart the MySQL
+pods one at a time: the exporter reads the password only at start.
 
 ### TLS
 
