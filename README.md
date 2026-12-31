@@ -40,6 +40,7 @@ manages pods directly — all lifecycle work is delegated to the operator.
 
 | provider-percona-xtradb-cluster | OpenEverest | Percona Operator for MySQL | Kubernetes |
 |---|---|---|---|
+| `1.0.x` | `2.0.0` | `1.20.x` | `1.35`+ |
 | `0.7.x` | `2.0.0-rc.1` | `1.20.x` | `1.35`+ |
 | `0.6.x` | `2.0.0-alpha.2` | `1.20.x` | `1.35`+ |
 | `0.5.x` | `2.0.0-alpha.1` | `1.20.x` | `1.32` – `1.34` |
@@ -82,7 +83,7 @@ The provider chart is published as an OCI artifact to GitHub Container Registry:
 ```bash
 helm install provider-percona-xtradb-cluster \
   oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster \
-  --version 0.7.1 \
+  --version 1.0.0 \
   --namespace everest-system
 ```
 
@@ -112,7 +113,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade provider-percona-xtradb-cluster \
-  oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster --version 0.7.1
+  oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster --version 1.0.0
 helm uninstall provider-percona-xtradb-cluster --namespace everest-system
 ```
 

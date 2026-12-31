@@ -46,7 +46,7 @@ openeverest_build_ui = str2bool(os.getenv('OPENEVEREST_BUILD_UI', 'false'))
 
 # Helm repository that hosts the OpenEverest core chart.
 openeverest_helm_repo = os.getenv(
-    'OPENEVEREST_HELM_REPO', 'https://openeverest.github.io/helm-charts/')
+    'OPENEVEREST_HELM_REPO', 'https://openeverest.io/openeverest')
 
 # Namespaces.
 everest_namespace = os.getenv('EVEREST_NAMESPACE', 'everest-system')
@@ -92,7 +92,7 @@ load('ext://restart_process', 'docker_build_with_restart')
 # OpenEverest core
 # ===========================
 # The core this provider builds against, and CI tests against, is the one
-# go.mod requires: a release (e.g. v2.0.0-rc.1), or a commit of core main (a
+# go.mod requires: a release (e.g. v2.0.0), or a commit of core main (a
 # pseudo-version such as v2.0.0-dev.2.0.20261226190048-63d363fe5ff9).
 #   - A release is installed from the Helm repository, at that version.
 #   - A commit is served by no release (this provider's chart refuses to
