@@ -82,7 +82,7 @@ The provider chart is published as an OCI artifact to GitHub Container Registry:
 ```bash
 helm install provider-percona-xtradb-cluster \
   oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster \
-  --version 0.7.0 \
+  --version 0.7.1 \
   --namespace everest-system
 ```
 
@@ -112,7 +112,7 @@ Upgrade and uninstall:
 
 ```bash
 helm upgrade provider-percona-xtradb-cluster \
-  oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster --version 0.7.0
+  oci://ghcr.io/openeverest/charts/provider-percona-xtradb-cluster --version 0.7.1
 helm uninstall provider-percona-xtradb-cluster --namespace everest-system
 ```
 
